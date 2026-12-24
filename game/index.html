@@ -1,0 +1,924 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Lantern Vale</title>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three.module.min.js"
+      }
+    }
+  </script>
+  <style>
+    :root {
+      --bg-panel: rgba(34, 23, 18, 0.80);
+      --bg-panel-strong: rgba(29, 19, 14, 0.90);
+      --border-gold: rgba(242, 196, 114, 0.55);
+      --gold: #ffd773;
+      --gold-soft: #f5deb3;
+      --amber: #f29d4b;
+      --cream: #fcf3e3;
+      --muted: #cbb69c;
+      --shadow: 0 8px 28px rgba(16, 9, 5, 0.45);
+      --font-serif: Georgia, "Times New Roman", serif;
+      --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #2b1d17;
+      color: var(--cream);
+      font-family: var(--font-sans);
+    }
+
+    #game-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      filter: none;
+    }
+
+    body.map-open #game-canvas {
+      filter: blur(7px) brightness(0.75);
+    }
+
+    body.shot-mode *, body.shot-mode #game-canvas {
+      transition: none !important;
+    }
+
+    /* ---- HUD Layer ---- */
+    #hud {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.4s ease;
+      z-index: 30;
+    }
+    #hud.visible {
+      opacity: 1;
+    }
+
+    body.map-open #quest-card {
+      top: 32px;
+      left: 34px;
+    }
+
+    /* Top-Left: Game Title & Quest Card (stays visible cleanly above World Map in shot 4) */
+    #quest-card {
+      position: fixed;
+      top: 18px;
+      left: 18px;
+      width: 304px;
+      padding: 13px 16px 14px;
+      background: var(--bg-panel);
+      border: 1.5px solid var(--border-gold);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(8px);
+      z-index: 45;
+      pointer-events: auto;
+    }
+
+    .brand-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      border-bottom: 1px solid rgba(242, 196, 114, 0.25);
+      padding-bottom: 7px;
+      margin-bottom: 9px;
+    }
+
+    .brand-title {
+      font-family: var(--font-serif);
+      font-size: 16.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--gold);
+      text-shadow: 0 2px 10px rgba(255, 195, 75, 0.35);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .lantern-progress {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    #lantern-pips {
+      display: inline-flex;
+      align-items: center;
+      gap: 3.5px;
+      flex-shrink: 0;
+    }
+
+    .lantern-pip {
+      width: 8px;
+      height: 11px;
+      border-radius: 4px 4px 3px 3px;
+      border: 1.5px solid rgba(245, 212, 145, 0.45);
+      background: rgba(255, 220, 140, 0.08);
+      transition: all 0.3s ease;
+    }
+
+    .lantern-pip.active {
+      border-color: var(--gold);
+      background: rgba(255, 206, 94, 0.35);
+      box-shadow: 0 0 8px rgba(255, 206, 94, 0.55);
+    }
+
+    .lantern-pip.lit {
+      border-color: #fff3bf;
+      background: radial-gradient(circle at 50% 45%, #fff8d4, #ffb838);
+      box-shadow: 0 0 10px rgba(255, 196, 68, 0.85);
+    }
+
+    #lantern-count {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--gold-soft);
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .quest-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+
+    #quest-title {
+      font-family: var(--font-serif);
+      font-size: 15px;
+      font-weight: 700;
+      color: var(--cream);
+    }
+
+    #quest-dist {
+      font-size: 13px;
+      font-weight: 700;
+      color: #2b1a0e;
+      background: linear-gradient(135deg, #ffe28c, #f0ad44);
+      padding: 2px 9px;
+      border-radius: 99px;
+      white-space: nowrap;
+    }
+
+    .quest-dest-row {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--amber);
+      margin-bottom: 5px;
+    }
+
+    #quest-desc {
+      font-size: 12.5px;
+      line-height: 1.38;
+      color: var(--gold-soft);
+    }
+
+    /* Top-Centre: Compass Ribbon */
+    #compass-wrap {
+      position: fixed;
+      top: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      width: min(420px, calc(100vw - 580px));
+      min-width: 240px;
+      height: 50px;
+      background: var(--bg-panel);
+      border: 1.5px solid var(--border-gold);
+      border-radius: 25px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(8px);
+      overflow: hidden;
+      z-index: 24;
+    }
+
+    body.map-open #compass-wrap {
+      opacity: 0;
+    }
+
+    #compass-track {
+      position: relative;
+      width: 100%;
+      height: 100%;
+    }
+
+    .compass-center-mark {
+      position: absolute;
+      top: 0;
+      left: 50%;
+      transform: translateX(-50%);
+      width: 2px;
+      height: 8px;
+      background: var(--gold);
+      border-radius: 2px;
+      z-index: 4;
+    }
+
+    .compass-tick {
+      position: absolute;
+      top: 5px;
+      transform: translateX(-50%);
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+    }
+
+    .compass-tick.major {
+      font-size: 12px;
+      color: var(--cream);
+    }
+
+    .compass-lm {
+      position: absolute;
+      bottom: 4px;
+      transform: translateX(-50%);
+      font-size: 10.5px;
+      font-weight: 600;
+      color: rgba(245, 222, 179, 0.85);
+      white-space: nowrap;
+      transition: opacity 0.14s ease;
+    }
+
+    .compass-lm.is-dest {
+      color: var(--gold);
+      font-weight: 700;
+    }
+
+    .compass-dest {
+      position: absolute;
+      top: 19px;
+      transform: translateX(-50%);
+      font-size: 11px;
+      line-height: 1;
+      color: var(--gold);
+      text-shadow: 0 0 8px rgba(255, 206, 86, 0.9);
+      z-index: 3;
+    }
+
+    /* Top-Right: Circular Minimap */
+    #minimap-wrap {
+      position: fixed;
+      top: 18px;
+      right: 18px;
+      width: 186px;
+      height: 186px;
+      border-radius: 50%;
+      padding: 5px;
+      background: linear-gradient(145deg, rgba(242, 196, 114, 0.78), rgba(112, 74, 42, 0.85));
+      box-shadow: var(--shadow);
+      z-index: 24;
+      transition: opacity 0.25s ease;
+    }
+
+    body.map-open #minimap-wrap {
+      opacity: 0;
+    }
+
+    #minimap-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+      border-radius: 50%;
+      background: #2f6e80;
+    }
+
+    .minimap-north {
+      position: absolute;
+      top: -6px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #2b1d16;
+      border: 1.5px solid var(--gold);
+      color: var(--gold);
+      font-family: var(--font-serif);
+      font-size: 11px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 99px;
+    }
+
+    .minimap-hint {
+      position: absolute;
+      bottom: -9px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: var(--bg-panel-strong);
+      border: 1px solid var(--border-gold);
+      color: var(--gold-soft);
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 2px 9px;
+      border-radius: 99px;
+      white-space: nowrap;
+    }
+
+    /* Bottom-Left: Controls & Mount Hint */
+    #bottom-left {
+      position: fixed;
+      left: 18px;
+      bottom: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 24;
+    }
+
+    body.map-open #bottom-left {
+      opacity: 0;
+    }
+
+    #mount-hint {
+      align-self: flex-start;
+      padding: 7px 14px;
+      background: linear-gradient(135deg, rgba(58, 36, 20, 0.92), rgba(38, 24, 15, 0.92));
+      border: 1.5px solid var(--gold);
+      border-radius: 99px;
+      color: var(--gold);
+      font-size: 12.5px;
+      font-weight: 700;
+      box-shadow: var(--shadow);
+      opacity: 0;
+      transform: translateY(6px);
+      transition: all 0.25s ease;
+    }
+
+    #mount-hint.visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    #controls-hint {
+      padding: 8px 13px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-gold);
+      border-radius: 12px;
+      backdrop-filter: blur(8px);
+      font-size: 11.5px;
+      line-height: 1.55;
+      color: var(--gold-soft);
+      box-shadow: var(--shadow);
+    }
+
+    #controls-hint kbd {
+      display: inline-block;
+      padding: 1px 5px;
+      margin: 0 2px;
+      border-radius: 4px;
+      background: rgba(255, 222, 150, 0.16);
+      border: 1px solid rgba(255, 214, 128, 0.4);
+      color: var(--cream);
+      font-family: var(--font-sans);
+      font-size: 10.5px;
+      font-weight: 700;
+    }
+
+    /* Bottom-Right: Firefly Counter & Stamina Bar */
+    #bottom-right {
+      position: fixed;
+      right: 18px;
+      bottom: 18px;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+      z-index: 24;
+    }
+
+    body.map-open #bottom-right {
+      opacity: 0;
+    }
+
+    #firefly-pill {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 8px 15px;
+      background: var(--bg-panel);
+      border: 1.5px solid var(--border-gold);
+      border-radius: 99px;
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(8px);
+      transition: transform 0.25s ease;
+    }
+
+    #firefly-pill.pulse {
+      transform: scale(1.1);
+    }
+
+    .firefly-orb {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: radial-gradient(circle, #fffbe0 20%, #ffd25a 70%, #f09235 100%);
+      box-shadow: 0 0 12px #ffd866;
+    }
+
+    .firefly-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+      font-weight: 700;
+    }
+
+    #firefly-count {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--gold);
+    }
+
+    .stamina-box {
+      width: 186px;
+      padding: 7px 12px 8px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border-gold);
+      border-radius: 12px;
+      backdrop-filter: blur(8px);
+      box-shadow: var(--shadow);
+    }
+
+    .stamina-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      font-weight: 700;
+      letter-spacing: 0.05em;
+      text-transform: uppercase;
+      color: var(--gold-soft);
+      margin-bottom: 5px;
+    }
+
+    .stamina-track {
+      width: 100%;
+      height: 7px;
+      border-radius: 99px;
+      background: rgba(255, 224, 160, 0.16);
+      overflow: hidden;
+    }
+
+    #stamina-fill {
+      width: 100%;
+      height: 100%;
+      border-radius: 99px;
+      background: linear-gradient(90deg, #e88e3c, #ffe078);
+      box-shadow: 0 0 10px rgba(255, 212, 102, 0.6);
+      transition: width 0.08s linear;
+    }
+
+    /* Centre Toast & Delivery Banner */
+    #toast-box {
+      position: fixed;
+      bottom: 92px;
+      left: 50%;
+      transform: translateX(-50%) translateY(10px);
+      padding: 10px 20px;
+      background: var(--bg-panel-strong);
+      border: 1.5px solid var(--border-gold);
+      border-radius: 99px;
+      color: var(--cream);
+      font-size: 13.5px;
+      font-weight: 600;
+      box-shadow: var(--shadow);
+      opacity: 0;
+      transition: all 0.3s ease;
+      z-index: 30;
+      white-space: nowrap;
+      max-width: 90vw;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    #toast-box.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    #delivery-banner {
+      position: fixed;
+      top: 96px;
+      left: 50%;
+      transform: translateX(-50%) scale(0.94);
+      padding: 16px 34px;
+      text-align: center;
+      background: linear-gradient(180deg, rgba(52, 31, 18, 0.94), rgba(30, 19, 13, 0.94));
+      border: 2px solid var(--gold);
+      border-radius: 16px;
+      box-shadow: 0 14px 40px rgba(0, 0, 0, 0.55), 0 0 28px rgba(255, 198, 82, 0.25);
+      opacity: 0;
+      transition: all 0.35s ease;
+      z-index: 35;
+    }
+
+    #delivery-banner.visible {
+      opacity: 1;
+      transform: translateX(-50%) scale(1);
+    }
+
+    #banner-title {
+      font-family: var(--font-serif);
+      font-size: 23px;
+      font-weight: 700;
+      color: var(--gold);
+      margin-bottom: 4px;
+    }
+
+    #banner-sub {
+      font-size: 13.5px;
+      color: var(--gold-soft);
+    }
+
+    /* Full-Screen Parchment World Map Overlay */
+    #world-map-overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      background: rgba(24, 16, 12, 0.45);
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+      pointer-events: none;
+      z-index: 38;
+    }
+
+    #world-map-overlay.visible {
+      display: flex;
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      pointer-events: auto;
+    }
+
+    .parchment-frame {
+      position: relative;
+      width: min(1140px, 96vw);
+      height: min(670px, 90vh);
+      border-radius: 18px;
+      border: 3px solid #d9b272;
+      background: #2b4e5a;
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65), inset 0 0 0 3px rgba(62, 38, 22, 0.6);
+      overflow: hidden;
+    }
+
+    #world-map-canvas {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    .map-header-badge {
+      position: absolute;
+      top: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 7px 22px;
+      background: rgba(38, 25, 18, 0.88);
+      border: 1.5px solid var(--border-gold);
+      border-radius: 99px;
+      font-family: var(--font-serif);
+      font-size: 16px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--gold);
+      box-shadow: var(--shadow);
+      pointer-events: none;
+    }
+
+    #map-close-btn {
+      position: absolute;
+      top: 14px;
+      right: 16px;
+      padding: 7px 14px;
+      background: rgba(38, 25, 18, 0.9);
+      border: 1.5px solid var(--border-gold);
+      border-radius: 99px;
+      color: var(--cream);
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    #map-close-btn:hover {
+      background: rgba(68, 44, 28, 0.95);
+      border-color: var(--gold);
+    }
+
+    .map-legend {
+      position: absolute;
+      left: 16px;
+      bottom: 14px;
+      display: flex;
+      gap: 14px;
+      padding: 7px 14px;
+      background: rgba(34, 23, 18, 0.86);
+      border: 1px solid var(--border-gold);
+      border-radius: 99px;
+      font-size: 12px;
+      color: var(--gold-soft);
+      pointer-events: none;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-swatch {
+      width: 11px;
+      height: 11px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    /* Title Screen Overlay (live sunlit world orbits behind) */
+    #title-overlay {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: radial-gradient(circle at 50% 45%, rgba(28, 17, 13, 0.22), rgba(20, 12, 9, 0.62));
+      z-index: 60;
+      transition: opacity 0.45s ease;
+    }
+
+    #title-overlay.hidden {
+      display: none !important;
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .title-card {
+      width: min(520px, 90vw);
+      padding: 32px 36px 28px;
+      text-align: center;
+      background: linear-gradient(180deg, rgba(38, 24, 18, 0.84), rgba(25, 16, 12, 0.90));
+      border: 2px solid var(--border-gold);
+      border-radius: 20px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.6);
+      backdrop-filter: blur(10px);
+    }
+
+    .title-eyebrow {
+      font-size: 11.5px;
+      font-weight: 700;
+      letter-spacing: 0.24em;
+      text-transform: uppercase;
+      color: var(--amber);
+      margin-bottom: 8px;
+    }
+
+    .title-card h1 {
+      font-family: var(--font-serif);
+      font-size: 46px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--gold);
+      text-shadow: 0 4px 20px rgba(255, 196, 76, 0.42);
+      margin-bottom: 10px;
+    }
+
+    .title-story {
+      font-size: 15px;
+      line-height: 1.5;
+      color: var(--gold-soft);
+      margin-bottom: 22px;
+    }
+
+    .title-controls {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px 14px;
+      text-align: left;
+      padding: 13px 16px;
+      margin-bottom: 22px;
+      background: rgba(255, 224, 164, 0.07);
+      border: 1px solid rgba(242, 196, 114, 0.25);
+      border-radius: 12px;
+      font-size: 12.5px;
+      color: var(--cream);
+    }
+
+    #start-btn, #finale-continue-btn {
+      padding: 13px 38px;
+      font-family: var(--font-serif);
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #2b180a;
+      background: linear-gradient(135deg, #ffe799, #f2a93d);
+      border: none;
+      border-radius: 99px;
+      box-shadow: 0 8px 26px rgba(242, 169, 61, 0.45);
+      cursor: pointer;
+      transition: transform 0.18s ease, box-shadow 0.18s ease;
+    }
+
+    #start-btn:hover, #finale-continue-btn:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 12px 32px rgba(255, 206, 94, 0.6);
+    }
+
+    /* Finale Completion Panel */
+    #finale-overlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(20, 12, 9, 0.48);
+      pointer-events: none;
+      z-index: 55;
+    }
+
+    #finale-overlay.visible {
+      display: flex;
+      pointer-events: auto;
+    }
+
+    .finale-card {
+      width: min(440px, 90vw);
+      padding: 28px 32px;
+      text-align: center;
+      background: var(--bg-panel-strong);
+      border: 2px solid var(--gold);
+      border-radius: 18px;
+      box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65);
+    }
+
+    .finale-card h2 {
+      font-family: var(--font-serif);
+      font-size: 28px;
+      color: var(--gold);
+      margin-bottom: 8px;
+    }
+
+    .finale-card p {
+      font-size: 14px;
+      color: var(--gold-soft);
+      margin-bottom: 18px;
+    }
+
+    #finale-stats {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      padding: 12px 16px;
+      margin-bottom: 20px;
+      background: rgba(255, 224, 160, 0.08);
+      border-radius: 12px;
+    }
+
+    .stat-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 14px;
+      color: var(--gold-soft);
+    }
+
+    .stat-row strong {
+      color: var(--gold);
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Title Screen Overlay -->
+  <div id="title-overlay">
+    <div class="title-card">
+      <div class="title-eyebrow">Golden-Hour Courier Adventure</div>
+      <h1>Lantern Vale</h1>
+      <p class="title-story">
+        Carry five festival lanterns across a sunlit river valley—by foot and horseback—from Lantern Village to the mountain shrine and seaside lighthouse.
+      </p>
+      <div class="title-controls">
+        <div><strong>WASD</strong> — Move / Steer</div>
+        <div><strong>Mouse Drag / Q·E</strong> — Orbit Camera</div>
+        <div><strong>Shift / Space</strong> — Sprint / Jump</div>
+        <div><strong>E</strong> — Mount &amp; Dismount Horse</div>
+        <div><strong>M</strong> — Parchment World Map</div>
+        <div><strong>N</strong> — Mute / Unmute Audio</div>
+      </div>
+      <button id="start-btn" type="button">Begin Journey</button>
+    </div>
+  </div>
+
+  <!-- Live Gameplay HUD -->
+  <div id="hud">
+    <section id="quest-card" aria-label="Current Delivery Quest">
+      <div class="brand-row">
+        <span class="brand-title">Lantern Vale</span>
+        <div class="lantern-progress">
+          <div id="lantern-pips"></div>
+          <span id="lantern-count">0/5</span>
+        </div>
+      </div>
+      <div class="quest-header">
+        <span id="quest-title">Harvest Lantern</span>
+        <span id="quest-dist">240 m</span>
+      </div>
+      <div class="quest-dest-row">Destination: <span id="quest-dest">Meadow Farm</span></div>
+      <p id="quest-desc">Deliver the first festival lantern across Stone Bridge to Meadow Farm.</p>
+    </section>
+
+    <div id="compass-wrap" aria-label="Compass">
+      <div class="compass-center-mark"></div>
+      <div id="compass-track"></div>
+    </div>
+
+    <div id="minimap-wrap" aria-label="Minimap">
+      <canvas id="minimap-canvas" width="240" height="240"></canvas>
+      <span class="minimap-north">N</span>
+      <span class="minimap-hint">M · World Map</span>
+    </div>
+
+    <div id="bottom-left">
+      <div id="mount-hint">Press E to mount your horse</div>
+      <div id="controls-hint">
+        <kbd>WASD</kbd> Move · <kbd>Shift</kbd> Sprint · <kbd>Space</kbd> Jump · <kbd>E</kbd> Horse<br />
+        <kbd>Drag</kbd> / <kbd>Q</kbd><kbd>E</kbd> Camera · <kbd>M</kbd> Map · <span id="mute-status">Sound: On (N)</span>
+      </div>
+    </div>
+
+    <div id="bottom-right">
+      <div id="firefly-pill">
+        <span class="firefly-orb"></span>
+        <span class="firefly-label">Fireflies</span>
+        <span id="firefly-count">0 / 40</span>
+      </div>
+      <div class="stamina-box">
+        <div class="stamina-meta">
+          <span>Stamina</span>
+          <span>Shift</span>
+        </div>
+        <div class="stamina-track">
+          <div id="stamina-fill"></div>
+        </div>
+      </div>
+    </div>
+
+    <div id="toast-box" role="status"></div>
+
+    <div id="delivery-banner" role="alert">
+      <div id="banner-title">Lantern Delivered!</div>
+      <div id="banner-sub">Next destination ahead</div>
+    </div>
+
+    <!-- Full-Screen Parchment World Map (kept inside #hud so #quest-card stays crisply on top) -->
+    <div id="world-map-overlay" aria-label="World Map">
+      <div class="parchment-frame">
+        <canvas id="world-map-canvas"></canvas>
+        <div class="map-header-badge">Map of Lantern Vale</div>
+        <button id="map-close-btn" type="button">Close (M / Esc)</button>
+        <div class="map-legend">
+          <span class="legend-item"><span class="legend-swatch" style="background:#ffd866"></span> Active Route</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#fff5d6"></span> Courier</span>
+          <span class="legend-item"><span class="legend-swatch" style="background:#cf7d3e"></span> Horse</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Festival Finale Overlay -->
+  <div id="finale-overlay">
+    <div class="finale-card">
+      <h2>Festival of Lanterns</h2>
+      <p>Every beacon across Lantern Vale shines in celebration. Fireworks light the village sky—feel free to keep exploring!</p>
+      <div id="finale-stats"></div>
+      <button id="finale-continue-btn" type="button">Continue Exploring</button>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
