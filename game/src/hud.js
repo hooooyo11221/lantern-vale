@@ -1,0 +1,805 @@
+// HUD controller: circular minimap, full-screen parchment world map, compass ribbon, quest card, toasts & banners
+import * as THREE from 'three';
+import { HALF_WORLD, LANDMARKS, QUESTS, WATER_LEVEL, WORLD_SIZE } from './config.js';
+import {
+  buildWorldData,
+  getRoadDistance,
+  getTerrainColorRGB,
+  getTerrainHeight,
+  getTerrainNormal,
+} from './terrain.js';
+
+export function createHud({ onStartGame, onToggleMute, onMapToggle }) {
+  const wd = buildWorldData();
+
+  // DOM references
+  const elCanvas = document.getElementById('game-canvas');
+  const elTitle = document.getElementById('title-overlay');
+  const elStartBtn = document.getElementById('start-btn');
+  const elHud = document.getElementById('hud');
+  const elQuestTitle = document.getElementById('quest-title');
+  const elQuestDest = document.getElementById('quest-dest');
+  const elQuestDist = document.getElementById('quest-dist');
+  const elQuestDesc = document.getElementById('quest-desc');
+  const elLanternPips = document.getElementById('lantern-pips');
+  const elLanternCount = document.getElementById('lantern-count');
+  const elCompassTrack = document.getElementById('compass-track');
+  const elFireflyCount = document.getElementById('firefly-count');
+  const elFireflyPill = document.getElementById('firefly-pill');
+  const elStaminaFill = document.getElementById('stamina-fill');
+  const elMountHint = document.getElementById('mount-hint');
+  const elMuteStatus = document.getElementById('mute-status');
+  const elToast = document.getElementById('toast-box');
+  const elBanner = document.getElementById('delivery-banner');
+  const elBannerTitle = document.getElementById('banner-title');
+  const elBannerSub = document.getElementById('banner-sub');
+  const elWorldMapOverlay = document.getElementById('world-map-overlay');
+  const elWorldMapCanvas = document.getElementById('world-map-canvas');
+  const elMapCloseBtn = document.getElementById('map-close-btn');
+  const elMinimapCanvas = document.getElementById('minimap-canvas');
+  const elFinaleOverlay = document.getElementById('finale-overlay');
+  const elFinaleStats = document.getElementById('finale-stats');
+  const elFinaleContinue = document.getElementById('finale-continue-btn');
+
+  let worldMapOpen = false;
+  let toastTimer = 0;
+  let bannerTimer = 0;
+
+  // Build 5 lantern progress indicators in quest card
+  elLanternPips.innerHTML = '';
+  const pipEls = [];
+  for (let i = 0; i < QUESTS.length; i++) {
+    const pip = document.createElement('span');
+    pip.className = 'lantern-pip';
+    elLanternPips.appendChild(pip);
+    pipEls.push(pip);
+  }
+
+  // ---- Pre-bake Top-Down Island Terrain Canvas (shared by Minimap & Parchment Map) ----
+  const BAKE_SIZE = 512;
+  const bakedTerrain = document.createElement('canvas');
+  bakedTerrain.width = BAKE_SIZE;
+  bakedTerrain.height = BAKE_SIZE;
+
+  function bakeIslandMap() {
+    const ctx = bakedTerrain.getContext('2d');
+    const img = ctx.createImageData(BAKE_SIZE, BAKE_SIZE);
+    const data = img.data;
+    const normal = new THREE.Vector3();
+
+    for (let py = 0; py < BAKE_SIZE; py++) {
+      const wz = (py / (BAKE_SIZE - 1)) * WORLD_SIZE - HALF_WORLD;
+      for (let px = 0; px < BAKE_SIZE; px++) {
+        const wx = (px / (BAKE_SIZE - 1)) * WORLD_SIZE - HALF_WORLD;
+        const h = getTerrainHeight(wx, wz);
+        const idx = (py * BAKE_SIZE + px) * 4;
+
+        if (h < WATER_LEVEL) {
+          // Warm stylized sea & river colour with soft shallow shoreline highlight
+          const shallow = Math.max(0, Math.min(1, (h + 4.5) / 4.5));
+          const r = Math.round(48 + shallow * 52);
+          const g = Math.round(112 + shallow * 64);
+          const b = Math.round(132 + shallow * 46);
+          data[idx] = r;
+          data[idx + 1] = g;
+          data[idx + 2] = b;
+          data[idx + 3] = 255;
+        } else {
+          getTerrainNormal(wx, wz, normal);
+          const slope = 1 - normal.y;
+          const roadDist = getRoadDistance(wx, wz);
+          const [cr, cg, cb] = getTerrainColorRGB(wx, wz, h, slope, roadDist);
+          // Subtle NW-SE hillshade relief for cartographic beauty
+          const shade = 0.84 + (normal.x * 0.25 - normal.z * 0.25 + normal.y * 0.16);
+          data[idx] = Math.min(255, Math.max(0, Math.round(cr * 255 * shade)));
+          data[idx + 1] = Math.min(255, Math.max(0, Math.round(cg * 255 * shade)));
+          data[idx + 2] = Math.min(255, Math.max(0, Math.round(cb * 255 * shade)));
+          data[idx + 3] = 255;
+        }
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    // Draw crisp shoreline & crisp road overlays onto baked map
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    const toPx = (wx, wz) => [
+      ((wx + HALF_WORLD) / WORLD_SIZE) * BAKE_SIZE,
+      ((wz + HALF_WORLD) / WORLD_SIZE) * BAKE_SIZE,
+    ];
+
+    // River overlay highlight
+    ctx.beginPath();
+    wd.riverPoints.forEach(([rx, rz], i) => {
+      const [x, y] = toPx(rx, rz);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    });
+    ctx.strokeStyle = 'rgba(84, 168, 178, 0.72)';
+    ctx.lineWidth = 6.5;
+    ctx.stroke();
+
+    // Dirt road network outline + pale centre track
+    for (const pts of Object.values(wd.sampledRoads)) {
+      ctx.beginPath();
+      pts.forEach(([rx, rz], i) => {
+        const [x, y] = toPx(rx, rz);
+        if (i === 0) ctx.moveTo(x, y);
+        else ctx.lineTo(x, y);
+      });
+      ctx.strokeStyle = 'rgba(130, 92, 54, 0.82)';
+      ctx.lineWidth = 4.2;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(235, 206, 158, 0.88)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  bakeIslandMap();
+
+  // Draw small recognizable landmark icon on either minimap or parchment map
+  function drawLandmarkIcon(ctx, lm, x, y, scale = 1, activeDest = false) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(scale, scale);
+
+    if (activeDest) {
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.fillStyle = 'rgba(255, 212, 92, 0.34)';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffe384';
+      ctx.stroke();
+    }
+
+    // Dark badge circle
+    ctx.beginPath();
+    ctx.arc(0, 0, 6.5, 0, Math.PI * 2);
+    ctx.fillStyle = '#2d211b';
+    ctx.fill();
+    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = lm.color;
+    ctx.stroke();
+
+    // Inner symbol glyph
+    ctx.fillStyle = lm.color;
+    ctx.strokeStyle = lm.color;
+    ctx.lineWidth = 1.4;
+    if (lm.icon === 'village') {
+      ctx.beginPath();
+      ctx.moveTo(-3.5, 0.5);
+      ctx.lineTo(0, -3.5);
+      ctx.lineTo(3.5, 0.5);
+      ctx.lineTo(3.5, 3.5);
+      ctx.lineTo(-3.5, 3.5);
+      ctx.closePath();
+      ctx.fill();
+    } else if (lm.icon === 'bridge') {
+      ctx.beginPath();
+      ctx.arc(0, 2.5, 3.5, Math.PI, 0);
+      ctx.stroke();
+    } else if (lm.icon === 'windmill') {
+      ctx.beginPath();
+      ctx.moveTo(-3.5, -3.5);
+      ctx.lineTo(3.5, 3.5);
+      ctx.moveTo(3.5, -3.5);
+      ctx.lineTo(-3.5, 3.5);
+      ctx.stroke();
+    } else if (lm.icon === 'lighthouse') {
+      ctx.beginPath();
+      ctx.moveTo(-2, 3.5);
+      ctx.lineTo(-1, -3.5);
+      ctx.lineTo(1, -3.5);
+      ctx.lineTo(2, 3.5);
+      ctx.closePath();
+      ctx.fill();
+    } else if (lm.icon === 'shrine') {
+      ctx.fillRect(-3.8, -2.8, 7.6, 1.3);
+      ctx.fillRect(-2.4, -2.0, 1.2, 5.2);
+      ctx.fillRect(1.2, -2.0, 1.2, 5.2);
+    } else if (lm.icon === 'farm') {
+      ctx.fillRect(-3.5, 1.2, 7, 1.3);
+      ctx.fillRect(-3.5, -1.5, 7, 1.3);
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  function drawPlayerArrow(ctx, x, y, yaw, size = 8) {
+    ctx.save();
+    ctx.translate(x, y);
+    // In world coords: yaw=0 faces +Z (down on north-up map), yaw=PI/2 faces +X (right)
+    ctx.rotate(-yaw + Math.PI);
+    ctx.beginPath();
+    ctx.moveTo(0, -size * 1.15);
+    ctx.lineTo(size * 0.78, size * 0.85);
+    ctx.lineTo(0, size * 0.35);
+    ctx.lineTo(-size * 0.78, size * 0.85);
+    ctx.closePath();
+    ctx.fillStyle = '#fff5d6';
+    ctx.fill();
+    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = '#3a2216';
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawMinimap(playerState, questState, time) {
+    const ctx = elMinimapCanvas.getContext('2d');
+    const size = elMinimapCanvas.width;
+    const half = size * 0.5;
+    // Show ~590 world units across the circular minimap so active routes & destination stay comfortably inside
+    const viewWorldRadius = 295;
+    const pxPerWorld = half / viewWorldRadius;
+
+    ctx.clearRect(0, 0, size, size);
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(half, half, half - 2, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Ocean fill behind baked terrain edges
+    ctx.fillStyle = '#307084';
+    ctx.fillRect(0, 0, size, size);
+
+    // Draw baked terrain centered on player (north-up)
+    const toMini = (wx, wz) => [
+      half + (wx - playerState.pos.x) * pxPerWorld,
+      half + (wz - playerState.pos.z) * pxPerWorld,
+    ];
+    const [originX, originY] = toMini(-HALF_WORLD, -HALF_WORLD);
+    const drawW = WORLD_SIZE * pxPerWorld;
+    ctx.drawImage(bakedTerrain, originX, originY, drawW, drawW);
+
+    // Golden quest route line with soft outer glow & high-contrast border (drawn underneath landmark labels)
+    if (questState.activeRoute.length > 1 && !questState.finished) {
+      ctx.save();
+      ctx.beginPath();
+      questState.activeRoute.forEach(([rx, rz], i) => {
+        const [mx, my] = toMini(rx, rz);
+        if (i === 0) ctx.moveTo(mx, my);
+        else ctx.lineTo(mx, my);
+      });
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(255, 206, 72, 0.42)';
+      ctx.lineWidth = 12;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(46, 24, 9, 0.88)';
+      ctx.lineWidth = 7.4;
+      ctx.stroke();
+      ctx.strokeStyle = '#ffdc64';
+      ctx.lineWidth = 4.6;
+      ctx.stroke();
+      ctx.strokeStyle = '#fff7d4';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.restore();
+
+      // Clear double-ring pulsing destination halo (drawn under icons & labels)
+      const [dx, dy] = toMini(questState.destination.x, questState.destination.z);
+      const pulsePhase = 0.5 + 0.5 * Math.sin(time * 4.0);
+      const outerR = 12.5 + pulsePhase * 5.5;
+      ctx.beginPath();
+      ctx.arc(dx, dy, outerR, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 214, 90, ${(0.22 - pulsePhase * 0.08).toFixed(2)})`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(255, 232, 130, ${(0.92 - pulsePhase * 0.25).toFixed(2)})`;
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(dx, dy, 9.5, 0, Math.PI * 2);
+      ctx.strokeStyle = '#fff4c4';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    // Landmarks with icons & crisp tiny labels
+    ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    for (const lm of LANDMARKS) {
+      const [lx, ly] = toMini(lm.x, lm.z);
+      if (Math.hypot(lx - half, ly - half) > half - 10) continue;
+      const isDest = !questState.finished && questState.destination.id === lm.id;
+      drawLandmarkIcon(ctx, lm, lx, ly, 0.95, isDest);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(28, 18, 13, 0.9)';
+      ctx.strokeText(lm.shortName, lx, ly + 17);
+      ctx.fillStyle = isDest ? '#ffe484' : '#fff5e0';
+      ctx.fillText(lm.shortName, lx, ly + 17);
+    }
+
+    // Horse waiting dot (when dismounted)
+    if (!playerState.mounted) {
+      const [hx, hy] = toMini(playerState.horsePos.x, playerState.horsePos.z);
+      if (Math.hypot(hx - half, hy - half) < half - 8) {
+        ctx.beginPath();
+        ctx.arc(hx, hy, 4.8, 0, Math.PI * 2);
+        ctx.fillStyle = '#d98a4a';
+        ctx.fill();
+        ctx.lineWidth = 1.6;
+        ctx.strokeStyle = '#fff5dc';
+        ctx.stroke();
+      }
+    }
+
+    // Player directional arrow at center
+    drawPlayerArrow(ctx, half, half, playerState.yaw, 8.2);
+    ctx.restore();
+  }
+
+  function drawWorldMap(playerState, questState, time) {
+    const canvas = elWorldMapCanvas;
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const targetW = Math.max(640, Math.round(rect.width * dpr));
+    const targetH = Math.max(420, Math.round(rect.height * dpr));
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width;
+    const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+
+    // Warm parchment ocean backdrop with subtle nautical rings
+    const bgGrad = ctx.createRadialGradient(W * 0.54, H * 0.5, 40, W * 0.54, H * 0.5, Math.max(W, H) * 0.65);
+    bgGrad.addColorStop(0, '#5a8f9a');
+    bgGrad.addColorStop(0.55, '#417684');
+    bgGrad.addColorStop(1, '#2b5564');
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Subtle cartography grid & latitude rings
+    ctx.strokeStyle = 'rgba(246, 224, 182, 0.14)';
+    ctx.lineWidth = 1 * dpr;
+    const gridStep = 64 * dpr;
+    for (let x = gridStep; x < W; x += gridStep) {
+      ctx.beginPath();
+      ctx.moveTo(x, 0);
+      ctx.lineTo(x, H);
+      ctx.stroke();
+    }
+    for (let y = gridStep; y < H; y += gridStep) {
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(W, y);
+      ctx.stroke();
+    }
+
+    // Fit full 900x900 world cleanly inside canvas (shifted slightly right so top-left quest card never crowds labels)
+    const pad = 28 * dpr;
+    const mapSize = Math.min(W - pad * 2, H - pad * 2) * 1.06;
+    const offsetX = W * 0.53 - mapSize * 0.5;
+    const offsetY = H * 0.51 - mapSize * 0.5;
+
+    // Soft parchment vignette around island frame
+    ctx.save();
+    ctx.globalAlpha = 0.96;
+    ctx.drawImage(bakedTerrain, offsetX, offsetY, mapSize, mapSize);
+    ctx.restore();
+
+    // Warm parchment paper tint wash over terrain for cohesive illustrated atlas look
+    ctx.save();
+    ctx.fillStyle = 'rgba(236, 204, 148, 0.14)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.restore();
+
+    const toMap = (wx, wz) => [
+      offsetX + ((wx + HALF_WORLD) / WORLD_SIZE) * mapSize,
+      offsetY + ((wz + HALF_WORLD) / WORLD_SIZE) * mapSize,
+    ];
+
+    // Water region labels in italic serif
+    ctx.save();
+    ctx.font = `italic ${Math.round(13 * dpr)}px Georgia, serif`;
+    ctx.fillStyle = 'rgba(248, 232, 198, 0.62)';
+    ctx.textAlign = 'center';
+    const [lx1, ly1] = toMap(-260, -280);
+    ctx.fillText('Northern Sea', lx1, ly1);
+    const [lx2, ly2] = toMap(260, 210);
+    ctx.fillText('Golden Bay', lx2, ly2);
+    const [lx3, ly3] = toMap(-14, 112);
+    ctx.fillText('Mirror Lake', lx3, ly3);
+    ctx.restore();
+
+    // Active quest golden route line
+    if (questState.activeRoute.length > 1 && !questState.finished) {
+      ctx.save();
+      ctx.beginPath();
+      questState.activeRoute.forEach(([rx, rz], i) => {
+        const [mx, my] = toMap(rx, rz);
+        if (i === 0) ctx.moveTo(mx, my);
+        else ctx.lineTo(mx, my);
+      });
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(54, 30, 12, 0.8)';
+      ctx.lineWidth = 7.5 * dpr;
+      ctx.stroke();
+      ctx.strokeStyle = '#ffd866';
+      ctx.lineWidth = 4.2 * dpr;
+      ctx.stroke();
+      ctx.setLineDash([8 * dpr, 7 * dpr]);
+      ctx.lineDashOffset = -time * 18 * dpr;
+      ctx.strokeStyle = '#fff8d6';
+      ctx.lineWidth = 2 * dpr;
+      ctx.stroke();
+      ctx.restore();
+
+      // Pulsing destination halo
+      const [dx, dy] = toMap(questState.destination.x, questState.destination.z);
+      const pr = (14 + Math.sin(time * 4) * 4) * dpr;
+      ctx.beginPath();
+      ctx.arc(dx, dy, pr, 0, Math.PI * 2);
+      ctx.strokeStyle = '#ffe68c';
+      ctx.lineWidth = 2.6 * dpr;
+      ctx.stroke();
+    }
+
+    // All 7 landmarks with crisp icons & clear parchment nameplates
+    const labelOffsets = {
+      village: [-10, 24],
+      bridge: [0, -20],
+      farm: [14, 24],
+      windmill: [26, 20],
+      shrine: [0, -22],
+      lighthouse: [-12, -22],
+      harbour: [-12, 24],
+    };
+    ctx.font = `700 ${Math.round(13.5 * dpr)}px Georgia, serif`;
+    ctx.textAlign = 'center';
+    for (const lm of LANDMARKS) {
+      const [mx, my] = toMap(lm.x, lm.z);
+      const isDest = !questState.finished && questState.destination.id === lm.id;
+      drawLandmarkIcon(ctx, lm, mx, my, 1.35 * dpr, isDest);
+
+      const [ox, oy] = labelOffsets[lm.id] || [0, 22];
+      const tx = mx + ox * dpr;
+      const ty = my + oy * dpr;
+      const textW = ctx.measureText(lm.name).width + 14 * dpr;
+      const boxH = 22 * dpr;
+      ctx.fillStyle = isDest ? 'rgba(66, 38, 16, 0.92)' : 'rgba(42, 30, 22, 0.85)';
+      ctx.strokeStyle = isDest ? '#ffd866' : 'rgba(235, 204, 152, 0.65)';
+      ctx.lineWidth = 1.4 * dpr;
+      ctx.beginPath();
+      ctx.roundRect(tx - textW * 0.5, ty - boxH * 0.72, textW, boxH, 6 * dpr);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isDest ? '#ffe894' : '#fdf1d6';
+      ctx.fillText(lm.name, tx, ty + 1 * dpr);
+    }
+
+    // Horse waiting marker
+    if (!playerState.mounted) {
+      const [hx, hy] = toMap(playerState.horsePos.x, playerState.horsePos.z);
+      ctx.beginPath();
+      ctx.arc(hx, hy, 6.5 * dpr, 0, Math.PI * 2);
+      ctx.fillStyle = '#cf7d3e';
+      ctx.fill();
+      ctx.lineWidth = 2 * dpr;
+      ctx.strokeStyle = '#fff5dc';
+      ctx.stroke();
+    }
+
+    // Player marker with glow ring
+    const [px, py] = toMap(playerState.pos.x, playerState.pos.z);
+    ctx.beginPath();
+    ctx.arc(px, py, 12 * dpr, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 240, 185, 0.25)';
+    ctx.fill();
+    drawPlayerArrow(ctx, px, py, playerState.yaw, 10.5 * dpr);
+
+    // Decorative Compass Rose in bottom-right corner
+    const crX = W - 64 * dpr;
+    const crY = H - 64 * dpr;
+    const crR = 30 * dpr;
+    ctx.save();
+    ctx.translate(crX, crY);
+    ctx.beginPath();
+    ctx.arc(0, 0, crR, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(38, 26, 20, 0.68)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(240, 206, 146, 0.75)';
+    ctx.lineWidth = 1.6 * dpr;
+    ctx.stroke();
+    for (let i = 0; i < 4; i++) {
+      ctx.save();
+      ctx.rotate((i * Math.PI) / 2);
+      ctx.beginPath();
+      ctx.moveTo(0, -crR * 0.8);
+      ctx.lineTo(5 * dpr, 0);
+      ctx.lineTo(0, -4 * dpr);
+      ctx.closePath();
+      ctx.fillStyle = i === 0 ? '#ffd866' : '#e6cfa3';
+      ctx.fill();
+      ctx.restore();
+    }
+    ctx.font = `700 ${Math.round(12 * dpr)}px Georgia, serif`;
+    ctx.fillStyle = '#ffe594';
+    ctx.textAlign = 'center';
+    ctx.fillText('N', 0, -crR - 6 * dpr);
+    ctx.restore();
+  }
+
+  // ---- Top-Centre Compass Ribbon ----
+  const COMPASS_POINTS = [
+    { deg: 0, label: 'N', major: true },
+    { deg: 45, label: 'NE', major: false },
+    { deg: 90, label: 'E', major: true },
+    { deg: 135, label: 'SE', major: false },
+    { deg: 180, label: 'S', major: true },
+    { deg: 225, label: 'SW', major: false },
+    { deg: 270, label: 'W', major: true },
+    { deg: 315, label: 'NW', major: false },
+  ];
+
+  // Pre-create reusable compass DOM ticks
+  const compassCardinals = COMPASS_POINTS.map((cp) => {
+    const el = document.createElement('span');
+    el.className = cp.major ? 'compass-tick major' : 'compass-tick';
+    el.textContent = cp.label;
+    elCompassTrack.appendChild(el);
+    return { ...cp, el };
+  });
+
+  const compassLandmarks = LANDMARKS.map((lm) => {
+    const el = document.createElement('span');
+    el.className = 'compass-lm';
+    el.textContent = lm.shortName;
+    elCompassTrack.appendChild(el);
+    return { lm, el };
+  });
+
+  const compassDestEl = document.createElement('span');
+  compassDestEl.className = 'compass-dest';
+  compassDestEl.innerHTML = '&#9670;';
+  elCompassTrack.appendChild(compassDestEl);
+
+  function wrapDeg(d) {
+    let r = ((d + 180) % 360 + 360) % 360 - 180;
+    return r;
+  }
+
+  function updateCompass(playerState, questState) {
+    // Camera forward heading in degrees clockwise from North (-Z):
+    // forward = (-sin(camYaw), -cos(camYaw)) => bearing = atan2(-sin(camYaw), cos(camYaw)) = -camYaw
+    const headingDeg = (-playerState.camYaw * 180) / Math.PI;
+    const halfSpan = 85; // degrees visible to left and right of center
+    const trackW = elCompassTrack.clientWidth || 380;
+    const minLabelGapPx = 72;
+
+    const placeItem = (el, worldBearingDeg, minFade = 0) => {
+      const diff = wrapDeg(worldBearingDeg - headingDeg);
+      if (Math.abs(diff) > halfSpan) {
+        el.style.opacity = '0';
+        return null;
+      }
+      const pct = 50 + (diff / halfSpan) * 50;
+      el.style.left = `${pct.toFixed(1)}%`;
+      const fade = Math.max(minFade, Math.min(1, (halfSpan - Math.abs(diff)) / 18));
+      el.style.opacity = fade.toFixed(2);
+      return (pct / 100) * trackW;
+    };
+
+    for (const c of compassCardinals) {
+      placeItem(c.el, c.deg);
+    }
+
+    // Place destination diamond marker (clamped softly near edges if slightly off-ribbon)
+    const placedXs = [];
+    let destId = null;
+    if (!questState.finished) {
+      destId = questState.destination.id;
+      const dx = questState.destination.x - playerState.pos.x;
+      const dz = questState.destination.z - playerState.pos.z;
+      const destBearing = (Math.atan2(dx, -dz) * 180) / Math.PI;
+      const destDiff = Math.max(-halfSpan + 5, Math.min(halfSpan - 5, wrapDeg(destBearing - headingDeg)));
+      const destPct = 50 + (destDiff / halfSpan) * 50;
+      compassDestEl.style.left = `${destPct.toFixed(1)}%`;
+      compassDestEl.style.opacity = '1';
+    } else {
+      compassDestEl.style.opacity = '0';
+    }
+
+    // Build landmark candidates: destination always shown first, then remaining sorted by distance with >= 72px spacing
+    const candidates = compassLandmarks.map((item) => {
+      const dx = item.lm.x - playerState.pos.x;
+      const dz = item.lm.z - playerState.pos.z;
+      const dist = Math.hypot(dx, dz);
+      const bearing = (Math.atan2(dx, -dz) * 180) / Math.PI;
+      const diff = wrapDeg(bearing - headingDeg);
+      const isDest = destId !== null && destId === item.lm.id;
+      item.el.classList.toggle('is-dest', isDest);
+      return { item, dist, bearing, diff, isDest };
+    });
+
+    candidates.sort((a, b) => {
+      if (a.isDest !== b.isDest) return a.isDest ? -1 : 1;
+      return a.dist - b.dist;
+    });
+
+    for (const c of candidates) {
+      if (c.isDest) {
+        const clampedDiff = Math.max(-halfSpan + 8, Math.min(halfSpan - 8, c.diff));
+        const pct = 50 + (clampedDiff / halfSpan) * 50;
+        const px = (pct / 100) * trackW;
+        c.item.el.style.left = `${pct.toFixed(1)}%`;
+        c.item.el.style.opacity = '1';
+        placedXs.push(px);
+        continue;
+      }
+      if (Math.abs(c.diff) > halfSpan - 9) {
+        c.item.el.style.opacity = '0';
+        continue;
+      }
+      const pct = 50 + (c.diff / halfSpan) * 50;
+      const px = (pct / 100) * trackW;
+      const collides = placedXs.some((otherX) => Math.abs(px - otherX) < minLabelGapPx);
+      if (collides) {
+        c.item.el.style.opacity = '0';
+      } else {
+        c.item.el.style.left = `${pct.toFixed(1)}%`;
+        const fade = Math.min(1, (halfSpan - 6 - Math.abs(c.diff)) / 16);
+        c.item.el.style.opacity = fade.toFixed(2);
+        placedXs.push(px);
+      }
+    }
+  }
+
+  function showToast(text, duration = 3.2) {
+    elToast.textContent = text;
+    elToast.classList.add('visible');
+    toastTimer = duration;
+  }
+
+  function showBanner(title, subtitle, duration = 4.0) {
+    elBannerTitle.textContent = title;
+    elBannerSub.textContent = subtitle;
+    elBanner.classList.add('visible');
+    bannerTimer = duration;
+  }
+
+  function pulseFireflyCounter() {
+    elFireflyPill.classList.remove('pulse');
+    void elFireflyPill.offsetWidth;
+    elFireflyPill.classList.add('pulse');
+  }
+
+  function formatTime(sec) {
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m}:${s < 10 ? '0' : ''}${s}`;
+  }
+
+  function showFinale({ elapsedTime, fireflies, totalFireflies, viewpoints, totalViewpoints }) {
+    elFinaleStats.innerHTML = `
+      <div class="stat-row"><span>Journey Time</span><strong>${formatTime(elapsedTime)}</strong></div>
+      <div class="stat-row"><span>Fireflies Gathered</span><strong>${fireflies} / ${totalFireflies}</strong></div>
+      <div class="stat-row"><span>Viewpoints Found</span><strong>${viewpoints} / ${totalViewpoints}</strong></div>
+    `;
+    elFinaleOverlay.classList.add('visible');
+  }
+
+  function setWorldMapOpen(open) {
+    worldMapOpen = open;
+    elWorldMapOverlay.classList.toggle('visible', open);
+    elWorldMapOverlay.style.display = open ? 'flex' : 'none';
+    document.body.classList.toggle('map-open', open);
+    if (elCanvas) {
+      elCanvas.style.filter = open ? 'blur(7px) brightness(0.75)' : 'none';
+    }
+    onMapToggle?.(open);
+  }
+
+  function toggleWorldMap() {
+    setWorldMapOpen(!worldMapOpen);
+    return worldMapOpen;
+  }
+
+  function hideTitleOverlay() {
+    elTitle.classList.add('hidden');
+    elTitle.style.display = 'none';
+    elHud.classList.add('visible');
+    if (elCanvas && !worldMapOpen) {
+      elCanvas.style.filter = 'none';
+    }
+  }
+
+  function setMuteDisplay(muted) {
+    elMuteStatus.textContent = muted ? 'Sound: Off (N)' : 'Sound: On (N)';
+  }
+
+  elStartBtn.addEventListener('click', () => {
+    elStartBtn.blur();
+    hideTitleOverlay();
+    onStartGame?.();
+  });
+
+  elMapCloseBtn.addEventListener('click', () => {
+    elMapCloseBtn.blur();
+    setWorldMapOpen(false);
+  });
+  elFinaleContinue.addEventListener('click', () => {
+    elFinaleContinue.blur();
+    elFinaleOverlay.classList.remove('visible');
+  });
+
+  function update(dt, time, playerState, questState) {
+    // Quest card info
+    elLanternCount.textContent = `${questState.completedCount}/${QUESTS.length}`;
+    for (let i = 0; i < pipEls.length; i++) {
+      pipEls[i].classList.toggle('lit', i < questState.completedCount);
+      pipEls[i].classList.toggle('active', !questState.finished && i === questState.questIndex);
+    }
+
+    if (questState.finished) {
+      elQuestTitle.textContent = 'Festival Complete';
+      elQuestDest.textContent = 'Lantern Vale — Free Roam';
+      elQuestDist.textContent = '5/5 Lit';
+      elQuestDesc.textContent = 'Fireworks glow over Lantern Village. Explore the valley at leisure.';
+    } else {
+      const q = QUESTS[questState.questIndex];
+      const dist = Math.round(Math.hypot(playerState.pos.x - questState.destination.x, playerState.pos.z - questState.destination.z));
+      elQuestTitle.textContent = q.title;
+      elQuestDest.textContent = questState.destination.name;
+      elQuestDist.textContent = `${dist} m`;
+      elQuestDesc.textContent = q.task;
+    }
+
+    // Firefly counter & stamina
+    elFireflyCount.textContent = `${questState.firefliesCollected} / ${questState.totalFireflies}`;
+    elStaminaFill.style.width = `${Math.round(playerState.stamina * 100)}%`;
+
+    // Contextual mount/dismount badge
+    if (playerState.mounted) {
+      elMountHint.textContent = 'Riding Horse · Shift Gallop · E Dismount';
+      elMountHint.classList.add('visible');
+    } else if (playerState.nearHorse) {
+      elMountHint.textContent = 'Press E to mount your horse';
+      elMountHint.classList.add('visible');
+    } else {
+      elMountHint.classList.remove('visible');
+    }
+
+    // Toasts & banners decay
+    if (toastTimer > 0) {
+      toastTimer -= dt;
+      if (toastTimer <= 0) elToast.classList.remove('visible');
+    }
+    if (bannerTimer > 0) {
+      bannerTimer -= dt;
+      if (bannerTimer <= 0) elBanner.classList.remove('visible');
+    }
+
+    updateCompass(playerState, questState);
+    drawMinimap(playerState, questState, time);
+    if (worldMapOpen) {
+      drawWorldMap(playerState, questState, time);
+    }
+  }
+
+  return {
+    hideTitleOverlay,
+    setWorldMapOpen,
+    toggleWorldMap,
+    isWorldMapOpen: () => worldMapOpen,
+    showToast,
+    showBanner,
+    pulseFireflyCounter,
+    showFinale,
+    setMuteDisplay,
+    update,
+    drawWorldMap,
+  };
+}
