@@ -13,8 +13,10 @@
 - **Mouse Wheel** — Zoom in and out
 - **Shift** — Sprint on foot or gallop on horseback (uses stamina)
 - **Space** — Jump
-- **F** — Mount or dismount your horse when standing nearby
+- **F** — Deliver a lantern, talk to villagers, or mount / dismount your horse (context priority)
 - **M** — Toggle the full-screen parchment world map (**Esc** closes)
+- **P** — Pause or resume
+- **R** — Restart and clear the local save (press twice to confirm; progress autosaves to `localStorage`)
 - **N** — Mute or unmute procedural sound and music
 - **Touch Controls** — On phones and tablets, use the bottom-left virtual joystick to move (push fully to sprint/gallop), drag anywhere else to orbit the camera, and tap the bottom-right buttons to **Jump**, **Mount / Dismount**, or open the **Map**
 
