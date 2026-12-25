@@ -3,10 +3,7 @@ import * as THREE from 'three';
 import { HALF_WORLD, LANDMARKS, PALETTE, WATER_LEVEL } from './config.js';
 import { createRng, fbm2D } from './random.js';
 import { buildWorldData, getRoadDistance, getTerrainHeight, getTerrainNormal } from './terrain.js';
-
-// Clear zones around landmarks and key screenshot sightlines
 import { createGlowTexture } from './glow.js';
-
 const CLEAR_ZONES = [
   { x: -95, z: 45, r: 46 },   // Lantern Village
   { x: 5, z: -15, r: 30 },    // Stone Bridge
@@ -15,7 +12,6 @@ const CLEAR_ZONES = [
   { x: 35, z: -195, r: 27 },  // Mountain Shrine
   { x: 255, z: -110, r: 23 }, // Lighthouse Point
   { x: -55, z: 205, r: 22 },  // Lantern Harbour
-  // Keep Shot 1 foreground sightline corridor open down toward village
   { x: -162, z: 103, r: 16 },
   { x: -140, z: 85, r: 14 },
 ];
@@ -29,8 +25,6 @@ function isClearOfLandmarks(x, z, extraPad = 0) {
   }
   return true;
 }
-
-// Multi-blade fanned low-poly grass tuft (replaces blocky solitary cones with natural meadow clusters)
 function createGrassTuftGeometry() {
   const positions = [];
   const blades = [
@@ -43,7 +37,6 @@ function createGrassTuftGeometry() {
     const ca = Math.cos(b.angle);
     const sa = Math.sin(b.angle);
     const halfW = b.w;
-    // Perpendicular width axis & outward lean direction
     const lx = b.ox - sa * halfW;
     const lz = b.oz + ca * halfW;
     const rx = b.ox + sa * halfW;
@@ -57,20 +50,15 @@ function createGrassTuftGeometry() {
   geo.computeVertexNormals();
   return geo;
 }
-
-// Soft radial glow sprite texture created procedurally on an offscreen canvas
 export function createNature(scene) {
   const rng = createRng(409217);
   const wd = buildWorldData();
   const group = new THREE.Group();
   group.name = 'nature';
   const normal = new THREE.Vector3();
-
   // ---- 1. Instanced Pine Trees (trunk + 3 tiered low-poly cones) ----
   const pineData = [];
   const pinePalette = [0x3d7550, 0x4b8757, 0x5d9351, 0x396a4f, 0x548858];
-
-  // Dense organic scatter across hills, coast forest, and mountain foothills
   for (let attempt = 0; attempt < 6800 && pineData.length < 1850; attempt++) {
     const x = (rng() - 0.5) * (HALF_WORLD * 1.88);
     const z = (rng() - 0.5) * (HALF_WORLD * 1.88);
@@ -81,13 +69,10 @@ export function createNature(scene) {
     if (!isClearOfLandmarks(x, z, 2)) continue;
     const rd = getRoadDistance(x, z);
     if (rd < 9.5) continue;
-
-    // Clump pines into natural forests via noise, higher density on uplands & coast ridge
     const forestNoise = fbm2D(x * 0.011 + 17, z * 0.011 - 9, 3, 613);
     const coastForestBoost = (x > 110 && x < 235 && z > -185 && z < -90) ? 0.25 : 0;
     const threshold = h > 16 ? 0.36 : 0.48;
     if (forestNoise + coastForestBoost < threshold && rng() > 0.14) continue;
-
     const scale = 0.72 + rng() * 0.92;
     pineData.push({
       x,
@@ -100,8 +85,6 @@ export function createNature(scene) {
       color: pinePalette[Math.floor(rng() * pinePalette.length)],
     });
   }
-
-  // Extra deliberate coastal pine border along the SW side of the NE Coast Road (frames Shot 2!)
   const coastRoad = wd.sampledRoads.shrineToLighthouse;
   for (let i = 4; i < coastRoad.length - 4; i++) {
     const p = coastRoad[i];
@@ -109,7 +92,6 @@ export function createNature(scene) {
     const tx = next[0] - p[0];
     const tz = next[1] - p[1];
     const len = Math.hypot(tx, tz) || 1;
-    // Right-hand side of travel (SW inland side)
     const rx = -tz / len;
     const rz = tx / len;
     for (let k = 0; k < 2; k++) {
@@ -130,11 +112,9 @@ export function createNature(scene) {
       });
     }
   }
-
   const pineCount = pineData.length;
   const trunkMat = new THREE.MeshStandardMaterial({ color: 0x62432d, flatShading: true, roughness: 0.95 });
   const pineLeafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.88 });
-
   const trunkGeo = new THREE.CylinderGeometry(0.28, 0.52, 3.0, 5);
   trunkGeo.translate(0, 1.5, 0);
   const cone1Geo = new THREE.ConeGeometry(2.7, 4.4, 6);
@@ -143,12 +123,10 @@ export function createNature(scene) {
   cone2Geo.translate(0, 6.7, 0);
   const cone3Geo = new THREE.ConeGeometry(1.45, 3.2, 6);
   cone3Geo.translate(0, 8.9, 0);
-
   const pineTrunks = new THREE.InstancedMesh(trunkGeo, trunkMat, pineCount);
   const pineLayer1 = new THREE.InstancedMesh(cone1Geo, pineLeafMat, pineCount);
   const pineLayer2 = new THREE.InstancedMesh(cone2Geo, pineLeafMat, pineCount);
   const pineLayer3 = new THREE.InstancedMesh(cone3Geo, pineLeafMat, pineCount);
-
   const dummy = new THREE.Object3D();
   const col = new THREE.Color();
   for (let i = 0; i < pineCount; i++) {
@@ -161,7 +139,6 @@ export function createNature(scene) {
     pineLayer1.setMatrixAt(i, dummy.matrix);
     pineLayer2.setMatrixAt(i, dummy.matrix);
     pineLayer3.setMatrixAt(i, dummy.matrix);
-
     col.setHex(p.color);
     pineLayer1.setColorAt(i, col);
     col.offsetHSL(0.008, 0.02, 0.035);
@@ -176,11 +153,9 @@ export function createNature(scene) {
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
     group.add(m);
   }
-
   // ---- 2. Instanced Round Meadow & Autumn-Tinted Trees (3-lobe sculpted canopy) ----
   const roundData = [];
   const roundPalette = [0x6c9642, 0x89ab48, 0xe0a23e, 0xebb74e, 0xd46b3b, 0x779e46];
-
   for (let attempt = 0; attempt < 2200 && roundData.length < 420; attempt++) {
     const x = (rng() - 0.5) * 680;
     const z = (rng() - 0.5) * 680;
@@ -190,7 +165,6 @@ export function createNature(scene) {
     if (1 - normal.y > 0.24) continue;
     if (!isClearOfLandmarks(x, z, 0)) continue;
     if (getRoadDistance(x, z) < 9.5) continue;
-
     roundData.push({
       x,
       y: h - 0.25,
@@ -200,8 +174,6 @@ export function createNature(scene) {
       color: roundPalette[Math.floor(rng() * roundPalette.length)],
     });
   }
-
-  // Add warm autumn accent trees around Lantern Village edges & Meadow Farm
   const accentSpots = [
     [-132, 32], [-128, 66], [-62, 68], [-70, 14], [-115, 80],
     [65, 76], [126, 40], [128, 82], [68, 42], [-152, 118], [-178, 92],
@@ -219,7 +191,6 @@ export function createNature(scene) {
       });
     }
   }
-
   const rTrunkGeo = new THREE.CylinderGeometry(0.28, 0.45, 3.2, 5);
   rTrunkGeo.translate(0, 1.6, 0);
   const rCrownGeo = new THREE.DodecahedronGeometry(2.45, 0);
@@ -228,13 +199,11 @@ export function createNature(scene) {
   rCrown2Geo.translate(1.22, 5.25, 0.62);
   const rCrown3Geo = new THREE.DodecahedronGeometry(1.52, 0);
   rCrown3Geo.translate(-1.18, 4.25, -0.68);
-
   const rLeafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.85 });
   const roundTrunks = new THREE.InstancedMesh(rTrunkGeo, trunkMat, roundData.length);
   const roundCrowns1 = new THREE.InstancedMesh(rCrownGeo, rLeafMat, roundData.length);
   const roundCrowns2 = new THREE.InstancedMesh(rCrown2Geo, rLeafMat, roundData.length);
   const roundCrowns3 = new THREE.InstancedMesh(rCrown3Geo, rLeafMat, roundData.length);
-
   for (let i = 0; i < roundData.length; i++) {
     const t = roundData[i];
     dummy.position.set(t.x, t.y, t.z);
@@ -245,7 +214,6 @@ export function createNature(scene) {
     roundCrowns1.setMatrixAt(i, dummy.matrix);
     roundCrowns2.setMatrixAt(i, dummy.matrix);
     roundCrowns3.setMatrixAt(i, dummy.matrix);
-
     col.setHex(t.color);
     roundCrowns1.setColorAt(i, col);
     col.offsetHSL(0.014, 0.03, 0.055);
@@ -261,7 +229,6 @@ export function createNature(scene) {
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
     group.add(m);
   }
-
   // ---- 3. Instanced Rocks & Coastal Boulders ----
   const rockData = [];
   const rockPalette = [0x857a73, 0x706865, 0x998c7d, 0x67605f];
@@ -277,7 +244,6 @@ export function createNature(scene) {
     const nearShore = h < 3.5;
     const onMountain = h > 24 || slope > 0.22;
     if (!nearShore && !onMountain && rng() > 0.16) continue;
-
     rockData.push({
       x,
       y: h - 0.3,
@@ -309,13 +275,11 @@ export function createNature(scene) {
   rocksMesh.instanceMatrix.needsUpdate = true;
   rocksMesh.instanceColor.needsUpdate = true;
   group.add(rocksMesh);
-
   // ---- 4. Instanced Grass Tufts & Wildflower Patches Near Roads ----
   const grassData = [];
   const flowerData = [];
   const grassColors = [0x6f9642, 0x89aa4c, 0xa8a84a, 0x5c843c];
   const flowerColors = [0xffcf59, 0xfff0c2, 0xf27d52, 0xc68ae8];
-
   for (let attempt = 0; attempt < 4200 && grassData.length < 1500; attempt++) {
     const x = (rng() - 0.5) * 680;
     const z = (rng() - 0.5) * 680;
@@ -323,7 +287,6 @@ export function createNature(scene) {
     if (h < 2.4 || h > 28) continue;
     const rd = getRoadDistance(x, z);
     if (rd < 5.8) continue;
-    // Favor verges along roads and sunlit meadows
     if (rd > 24 && rng() > 0.35) continue;
     const s = 0.65 + rng() * 0.85;
     grassData.push({
@@ -344,7 +307,6 @@ export function createNature(scene) {
       });
     }
   }
-
   const grassGeo = createGrassTuftGeometry();
   const grassMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -367,7 +329,6 @@ export function createNature(scene) {
   grassMesh.instanceMatrix.needsUpdate = true;
   grassMesh.instanceColor.needsUpdate = true;
   group.add(grassMesh);
-
   // ---- 4b. Instanced Mid-Layer Shrubs & Autumn Bushes Along Road Verges & Meadows ----
   const shrubData = [];
   const shrubPalette = [0x548244, 0x6c9145, 0x899d46, 0xcc7f3d, 0x487442];
@@ -410,7 +371,6 @@ export function createNature(scene) {
   shrubMesh.instanceMatrix.needsUpdate = true;
   shrubMesh.instanceColor.needsUpdate = true;
   group.add(shrubMesh);
-
   const flowerGeo = new THREE.OctahedronGeometry(0.24, 0);
   const flowerMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
@@ -433,13 +393,11 @@ export function createNature(scene) {
   flowerMesh.instanceMatrix.needsUpdate = true;
   flowerMesh.instanceColor.needsUpdate = true;
   group.add(flowerMesh);
-
   // ---- 5. Wooden Rail Fences & Hay Bales around Meadow Farm & Village Roads ----
   const fenceGroup = new THREE.Group();
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x8a6443, flatShading: true, roughness: 0.9 });
   const postGeo = new THREE.BoxGeometry(0.24, 1.35, 0.24);
   const railGeo = new THREE.BoxGeometry(4.2, 0.16, 0.12);
-
   function addFenceLine(x1, z1, x2, z2) {
     const dist = Math.hypot(x2 - x1, z2 - z1);
     const segs = Math.max(1, Math.round(dist / 4.2));
@@ -466,17 +424,13 @@ export function createNature(scene) {
       }
     }
   }
-  // Farm paddock & crop borders
   addFenceLine(64, 34, 128, 34);
   addFenceLine(128, 34, 128, 86);
   addFenceLine(64, 86, 128, 86);
   addFenceLine(64, 34, 64, 52);
   addFenceLine(64, 68, 64, 86);
-  // Scenic hillside roadside fence near Shot 1
   addFenceLine(-175, 118, -148, 97);
   group.add(fenceGroup);
-
-  // Hay bales scattered around Meadow Farm
   const hayMat = new THREE.MeshStandardMaterial({ color: 0xe0b958, flatShading: true, roughness: 0.95 });
   const hayGeo = new THREE.CylinderGeometry(1.05, 1.05, 1.6, 8);
   hayGeo.rotateZ(Math.PI * 0.5);
@@ -494,29 +448,24 @@ export function createNature(scene) {
     bale.receiveShadow = true;
     group.add(bale);
   }
-
   // ---- 5b. Sculpted Wooden Road Signposts & Stone Road Curbs (No text textures) ----
   const signpostGroup = new THREE.Group();
   signpostGroup.name = 'roadSignposts';
   const signPostMat = new THREE.MeshStandardMaterial({ color: 0x6f4c32, flatShading: true, roughness: 0.9 });
   const signPlankMat = new THREE.MeshStandardMaterial({ color: 0xc8a472, flatShading: true, roughness: 0.88 });
   const signCapMat = new THREE.MeshStandardMaterial({ color: 0x423836, flatShading: true, roughness: 0.78 });
-
   function addWoodenSignpost(x, z, yawA, yawB = null) {
     const y = getTerrainHeight(x, z);
     if (y < WATER_LEVEL + 1.0) return;
     const sp = new THREE.Group();
     sp.position.set(x, y, z);
-
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 3.0, 5), signPostMat);
     post.position.y = 1.5;
     post.castShadow = true;
     sp.add(post);
-
     const cap = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.24, 5), signCapMat);
     cap.position.y = 3.1;
     sp.add(cap);
-
     const addArrowBoard = (by, yaw) => {
       const boardGroup = new THREE.Group();
       boardGroup.position.y = by;
@@ -534,19 +483,14 @@ export function createNature(scene) {
     };
     addArrowBoard(2.45, yawA);
     if (yawB !== null) addArrowBoard(2.02, yawB);
-
     signpostGroup.add(sp);
   }
-
-  // Place sculpted arrow signposts at key junctions (clear of road centers and shot cameras)
   addWoodenSignpost(-144, 94, -0.7, 2.3);     // Overlook hillside curve toward Village
   addWoodenSignpost(-68, 34, -0.5, 1.85);     // Village -> Stone Bridge & Harbour fork
   addWoodenSignpost(37, -18, 0.85, -1.4);     // Bridge -> Farm & Shrine fork
   addWoodenSignpost(128, 53, -0.55, 2.8);     // Meadow Farm -> Windmill Hill turnoff
   addWoodenSignpost(208, -131, -0.45, 2.65);  // Northeast Coast Road toward Lighthouse
   group.add(signpostGroup);
-
-  // Low warm limestone roadside curb stones along scenic coastal & hillside curves (single InstancedMesh)
   const curbSpots = [];
   for (const segName of ['overlookToVillage', 'shrineToLighthouse', 'farmToWindmill']) {
     const pts = wd.sampledRoads[segName];
@@ -583,7 +527,6 @@ export function createNature(scene) {
   curbMesh.receiveShadow = true;
   curbMesh.instanceMatrix.needsUpdate = true;
   group.add(curbMesh);
-
   // ---- 6. Roadside & Village Lamp Posts with Glowing Golden Lanterns ----
   const glowTex = createGlowTexture();
   const lampGroup = new THREE.Group();
@@ -605,7 +548,6 @@ export function createNature(scene) {
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-
   const lampFootGeo = new THREE.CylinderGeometry(0.24, 0.32, 0.48, 6);
   const lampPostGeo = new THREE.CylinderGeometry(0.11, 0.16, 4.6, 5);
   const lampArmGeo = new THREE.BoxGeometry(1.15, 0.12, 0.12);
@@ -613,56 +555,43 @@ export function createNature(scene) {
   const lampGlobeGeo = new THREE.OctahedronGeometry(0.39, 0);
   const lampCapGeo = new THREE.ConeGeometry(0.52, 0.34, 5);
   const lampBaseRingGeo = new THREE.CylinderGeometry(0.22, 0.14, 0.12, 5);
-
   const lampGlowSprites = [];
-
   function addLampPost(x, z, yaw = 0, yOverride = null) {
     const y = yOverride !== null ? yOverride : getTerrainHeight(x, z);
     if (y < WATER_LEVEL + 0.8) return;
     const lamp = new THREE.Group();
     lamp.position.set(x, y, z);
     lamp.rotation.y = yaw;
-
     const foot = new THREE.Mesh(lampFootGeo, lampPlinthMat);
     foot.position.y = 0.22;
     lamp.add(foot);
-
     const pole = new THREE.Mesh(lampPostGeo, ironMat);
     pole.position.y = 2.3;
     pole.castShadow = true;
     lamp.add(pole);
-
     const arm = new THREE.Mesh(lampArmGeo, ironMat);
     arm.position.set(0.48, 4.45, 0);
     lamp.add(arm);
-
     const brace = new THREE.Mesh(lampBraceGeo, ironMat);
     brace.position.set(0.32, 4.18, 0);
     brace.rotation.z = 0.72;
     lamp.add(brace);
-
     const cap = new THREE.Mesh(lampCapGeo, ironMat);
     cap.position.set(0.95, 4.35, 0);
     lamp.add(cap);
-
     const bulb = new THREE.Mesh(lampGlobeGeo, lanternBulbMat);
     bulb.position.set(0.95, 3.93, 0);
     lamp.add(bulb);
-
     const baseRing = new THREE.Mesh(lampBaseRingGeo, ironMat);
     baseRing.position.set(0.95, 3.55, 0);
     lamp.add(baseRing);
-
     const sprite = new THREE.Sprite(glowSpriteMat);
     sprite.position.set(0.95, 3.93, 0);
     sprite.scale.set(1.65, 1.65, 1);
     lamp.add(sprite);
     lampGlowSprites.push({ sprite, phase: rng() * Math.PI * 2 });
-
     lampGroup.add(lamp);
   }
-
-  // Place lamp posts along major roads at regular intervals
   const roadLampStride = {
     overlookToVillage: 5,
     villageToBridge: 4,
@@ -686,24 +615,18 @@ export function createNature(scene) {
       const nz = (dx / len) * side;
       const lx = p[0] + nx * 6.4;
       const lz = p[1] + nz * 6.4;
-      // Avoid bridge span (bridge has its own mounted lamps)
       if (Math.hypot(lx - 5, lz + 15) < 30) continue;
       const yaw = Math.atan2(-nx, -nz) + Math.PI * 0.5;
       addLampPost(lx, lz, yaw);
     }
   }
-
-  // Ring of glowing lamps around Lantern Village square
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2 + 0.2;
     addLampPost(-95 + Math.cos(a) * 16.5, 45 + Math.sin(a) * 16.5, -a + Math.PI);
   }
-  // Key foreground lamp on hillside overlook for Shot 1 warmth
   addLampPost(-158, 107, -2.3);
-
   group.add(lampGroup);
   scene.add(group);
-
   function update(time) {
     for (let i = 0; i < lampGlowSprites.length; i++) {
       const g = lampGlowSprites[i];
@@ -711,7 +634,6 @@ export function createNature(scene) {
       g.sprite.scale.set(pulse, pulse, 1);
     }
   }
-
   const treeColliders = [
     ...pineData.map((t) => ({ x: t.x, z: t.z, r: 0.6 * t.scale, top: t.y + 9 })),
     ...roundData.map((t) => ({ x: t.x, z: t.z, r: 0.55 * t.scale, top: t.y + 7 })),

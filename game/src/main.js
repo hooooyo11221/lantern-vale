@@ -1,10 +1,32 @@
-// Lantern Vale — entry point: Three.js setup, lighting, world assembly, game loop, input wiring, and readiness flag
-// Import order puts core gameplay systems (player, quests, HUD, audio, courier) before world-building art modules
+// Lantern Vale — entry point: Three.js setup, lighting, world assembly, game loop, input wiring, save/restore & readiness flag
+// ============================================================================================================================
+// MODULE MAP (all 19 game/ source files — filename | exports | responsibility)
+// - index.html           | DOM markup + importmap                     | Canvas, title card, HUD, clock, race timer, parchment map & touch controls
+// - src/main.js          | initLanternValeGame (entry)                | Renderer, lights, world assembly, F-priority input, save/load & main loop
+// - src/config.js        | WORLD_SIZE,HALF_WORLD,WATER_LEVEL,WORLD_SEED,BOUND_RADIUS,PALETTE,BRIDGE_SPEC,LANDMARKS,LANDMARK_BY_ID,RIVER_CONTROL_POINTS,ROAD_SEGMENTS,QUESTS,VIEWPOINTS | Core island constants, palette, roads & quests
+// - src/audio.js         | createAudioEngine                          | Procedural WebAudio wind, birds, pentatonic music, footsteps, shrine/race & festival SFX
+// - src/player.js        | createPlayerController                     | Third-person foot & horse movement, stamina, collisions, jumps & dynamic camera
+// - src/random.js        | createRng,clamp,lerp,smoothstep,hash2D,valueNoise2D,fbm2D,ridgedNoise2D,sampleCatmullRom,pointToSegmentDistSq | Deterministic PRNG, noise & splines
+// - src/terrain.js       | buildWorldData,getQuestRoutePoints,getRiverInfo,getRoadDistance,getTerrainHeight,getTerrainNormal,getBridgeDeckHeight,getWalkableHeight,getTerrainColorRGB,createTerrainMesh | Analytic island heightfield, roads, river & bridge math
+// - src/quests.js        | createQuestSystem                          | 5-lantern delivery chain, tapered sky beacon, 40 fireflies, 5 viewpoints & fireworks
+// - src/glow.js          | createGlowTexture                          | Shared procedural radial glow canvas texture for lanterns, beacons & fireflies
+// - src/activities.js    | createShrinePuzzle,createHorseRace,createDayNightCycle | Mountain Shrine 4-lantern puzzle, 8-gate Valley Horse Race & 6-min Day/Night cycle
+// - src/hud.js           | createHud                                  | Circular minimap, parchment world map, compass, time clock, race HUD, toasts & touch UI
+// - src/characters.js    | createFlatMaterial,shadeHexColor,normalizeAngleDelta,attachHumanoidFace,createHumanoidRig,createCourierModel | Shared humanoid rig & Lantern Courier model/animation
+// - src/horse.js         | createHorseModel                           | Articulated rideable chestnut horse with gallop/idle gait, dust pool & golden aura
+// - src/nature.js        | createNature                               | Instanced pine/round forests, boulders, grass tufts, shrubs, fences, signposts & road lamps
+// - src/scenery.js       | createWaterAndRiver,createSkyAndAtmosphere | Animated ocean/surf shader, river, waterfall, day/night sky dome, clouds, stars & birds
+// - src/landmarks.js     | VILLAGER_DIALOGUE_LINES,createLandmarks    | Data-driven builders (buildHouse/buildStall/buildLanternPost) for 7 landmarks & wildlife
+// - src/villagers.js     | VILLAGER_DIALOGUE_LINES,VILLAGER_PRESETS,createVillagerModel,animateVillager,createVillageCrowd | 8 villager outfits, walk animation, dialogue & day/night home schedule
+// - src/shots.js         | parseQueryOptions,applyShotPreset          | Composed deterministic camera presets ?shot=1..10 (fixed lighting, no day/night drift)
+// - src/style.css        | CSS stylesheet                             | Golden-hour translucent HUD panels, compass, clock, race pill, map frame & touch layout
+// ============================================================================================================================
 import * as THREE from 'three';
 import { LANDMARK_BY_ID, PALETTE } from './config.js';
 import { createAudioEngine } from './audio.js';
 import { createPlayerController } from './player.js';
 import { createQuestSystem } from './quests.js';
+import { createShrinePuzzle, createHorseRace, createDayNightCycle } from './activities.js';
 import { createHud } from './hud.js';
 import { createCourierModel } from './characters.js';
 import { buildWorldData, createTerrainMesh, getWalkableHeight } from './terrain.js';
@@ -13,15 +35,12 @@ import { createNature } from './nature.js';
 import { createWaterAndRiver, createSkyAndAtmosphere } from './scenery.js';
 import { createLandmarks } from './landmarks.js';
 import { applyShotPreset, parseQueryOptions } from './shots.js';
+
 function initLanternValeGame() {
   const canvas = document.getElementById('game-canvas');
   const { shot } = parseQueryOptions();
   // ---- Renderer ----
-  const renderer = new THREE.WebGLRenderer({
-    canvas,
-    antialias: true,
-    powerPreference: 'high-performance',
-  });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -29,12 +48,11 @@ function initLanternValeGame() {
   renderer.toneMappingExposure = 1.08;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-  // ---- Scene & Golden-Hour Atmosphere ----
+  // ---- Scene & Lighting ----
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(PALETTE.skyHorizon);
   scene.fog = new THREE.FogExp2(PALETTE.fogColor, 0.00142);
   const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.5, 2200);
-  // ---- Lights (one tight shadow-casting sun + warm hemisphere + soft fill) ----
   const hemiLight = new THREE.HemisphereLight(PALETTE.hemiSky, PALETTE.hemiGround, 0.96);
   scene.add(hemiLight);
   const sunLight = new THREE.DirectionalLight(PALETTE.sunColor, 2.4);
@@ -55,6 +73,7 @@ function initLanternValeGame() {
   rimFill.position.set(-135, 52, 62);
   scene.add(rimFill);
   const currentSunDir = new THREE.Vector3(0.88, 0.27, -0.39).normalize();
+
   function setSunLightFromDir(dir, elevDeg = 15.5, isNight = false) {
     currentSunDir.copy(dir).normalize();
     const night = isNight || elevDeg < 0;
@@ -81,23 +100,33 @@ function initLanternValeGame() {
     water?.setSunDir(currentSunDir);
     water?.setNightMode(night);
   }
+  function applyDayNightLights(dir, f) {
+    currentSunDir.copy(dir).normalize();
+    sunLight.color.setHex(f.sunLight);
+    sunLight.intensity = f.sunInt;
+    hemiLight.color.setHex(f.hemiSky);
+    hemiLight.groundColor.setHex(f.hemiGnd);
+    hemiLight.intensity = f.hemiInt;
+    rimFill.color.setHex(f.rim);
+    rimFill.intensity = f.rimInt;
+    renderer.toneMappingExposure = f.exp;
+  }
+
   // ---- World Assembly ----
   buildWorldData();
-  const terrainMesh = createTerrainMesh();
-  scene.add(terrainMesh);
+  scene.add(createTerrainMesh());
   const water = createWaterAndRiver();
   scene.add(water.group);
   const sky = createSkyAndAtmosphere(scene);
   setSunLightFromDir(sky.sunDir, 15.5);
   const nature = createNature(scene);
   const landmarks = createLandmarks(scene);
-  // ---- Solid-world colliders derived from landmark building meshes + instanced trees ----
+
+  // ---- Solid-world colliders from landmark buildings (indices 0,2..6) + instanced trees ----
   function collectBuildingColliders(root) {
     root.updateMatrixWorld(true);
     const out = [];
-    const box = new THREE.Box3();
-    const size = new THREE.Vector3();
-    const center = new THREE.Vector3();
+    const box = new THREE.Box3(), size = new THREE.Vector3(), center = new THREE.Vector3();
     root.children.forEach((child, index) => {
       if (index === 1 || index >= 7) return;
       child.traverse((obj) => {
@@ -115,17 +144,38 @@ function initLanternValeGame() {
     return out;
   }
   const worldColliders = [...collectBuildingColliders(landmarks.group), ...(nature.treeColliders || [])];
-  // ---- Save / pause / restart ----
+
+  const courier = createCourierModel();
+  scene.add(courier.root);
+  const horse = createHorseModel(scene);
+  scene.add(horse.root);
+
+  // ---- Audio, HUD, Quests, Activities & Player ----
+  const audio = createAudioEngine();
+  let gameStarted = false, paused = false, restartArmedUntil = 0, lastSaveAt = 0;
+  let hud = null, player = null, quests = null, shrinePuzzle = null, horseRace = null, dayNight = null;
   const SAVE_KEY = 'lantern-vale-save-v1';
-  let paused = false;
-  let restartArmedUntil = 0;
-  let lastSaveAt = 0;
+  const NPC_TALK_RADIUS = 5.5;
+
+  function setNightAtmosphere(enabled) {
+    const isNight = !!enabled;
+    const lightDir = sky.setNightMode(isNight);
+    setSunLightFromDir(lightDir, isNight ? -10 : 15.5, isNight);
+    landmarks.setNightMode(isNight);
+    landmarks.setFestivalGatherMode(isNight);
+    quests?.setNightVisibility?.(isNight ? 1.0 : 0.0);
+    hud?.setTimeOfDay?.(isNight ? 'Festival Night' : 'Dusk', isNight ? 'moon' : 'dusk', isNight ? '21:00' : '18:30');
+  }
+
   function saveGame() {
     if (!player || !quests || shot !== null) return;
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
-        version: 2,
+        version: 3,
         ...quests.getSaveData(),
+        ...shrinePuzzle.getSaveData(),
+        ...horseRace.getSaveData(),
+        dayNightPhase: dayNight.getPhase(),
         x: player.state.pos.x,
         z: player.state.pos.z,
         yaw: player.state.yaw,
@@ -135,8 +185,9 @@ function initLanternValeGame() {
         horseYaw: player.state.horseYaw,
         mounted: player.state.mounted,
       }));
-    } catch { /* storage unavailable: play session-only */ }
+    } catch { /* storage unavailable: session-only */ }
   }
+
   function loadGame() {
     try {
       const raw = localStorage.getItem(SAVE_KEY);
@@ -144,7 +195,10 @@ function initLanternValeGame() {
       const save = JSON.parse(raw);
       if (!Number.isFinite(save.x) || !Number.isFinite(save.z)) return false;
       quests.restoreSaveData(save);
+      shrinePuzzle.restoreSaveData(save);
+      horseRace.restoreSaveData(save);
       if (quests.state.finished) setNightAtmosphere(true);
+      else if (Number.isFinite(save.dayNightPhase)) dayNight.setPhase(save.dayNightPhase);
       const y = getWalkableHeight(save.x, save.z);
       player.state.pos.set(save.x, y, save.z);
       const horseX = Number.isFinite(save.horseX) ? save.horseX : save.x + 4;
@@ -162,27 +216,13 @@ function initLanternValeGame() {
       return true;
     } catch { return false; }
   }
-  function setNightAtmosphere(enabled) {
-    const isNight = !!enabled;
-    const lightDir = sky.setNightMode(isNight);
-    setSunLightFromDir(lightDir, isNight ? -10 : 15.5, isNight);
-    landmarks.setNightMode(isNight);
-    landmarks.setFestivalGatherMode(isNight);
-  }
-  const courier = createCourierModel();
-  scene.add(courier.root);
-  const horse = createHorseModel(scene);
-  scene.add(horse.root);
-  // ---- Audio, HUD, Quests, Player ----
-  const audio = createAudioEngine();
-  let gameStarted = false;
-  let hud = null;
-  let player = null;
-  let quests = null;
-  const NPC_TALK_RADIUS = 5.5;
+
+  // F-key priority: Delivery > Shrine Puzzle / Horse Race / NPC Dialogue > Mount / Dismount Horse
   function handleInteract() {
     if (!gameStarted || !player || !quests || hud?.isWorldMapOpen()) return false;
     if (quests.tryDeliver(player.state.pos)) { saveGame(); return true; }
+    if (shrinePuzzle?.tryInteract(player.state.pos)) { saveGame(); return true; }
+    if (horseRace?.tryInteract(player.state)) return true;
     const npc = landmarks.findNearestTalkableNpc(player.state.pos, NPC_TALK_RADIUS);
     if (npc) {
       hud.showToast(`${npc.speaker}: "${npc.line}"`, 5.4);
@@ -191,6 +231,7 @@ function initLanternValeGame() {
     }
     return player.tryToggleMount();
   }
+
   hud = createHud({
     onStartGame: () => {
       if (gameStarted) return;
@@ -200,51 +241,35 @@ function initLanternValeGame() {
       const restored = loadGame();
       hud.showToast(restored
         ? 'Save loaded — welcome back to Lantern Vale! (P pause, R restart)'
-        : 'Follow the golden road to Meadow Farm — press F to mount, talk, or deliver!', 5.0);
+        : 'Follow the golden road to Meadow Farm — press F to mount, race, solve shrines, talk, or deliver!', 5.2);
     },
-    onToggleMute: () => {
-      const m = audio.toggleMute();
-      hud.setMuteDisplay(m);
-    },
-    onMapToggle: (open) => {
-      if (!shot && gameStarted) player?.setInputEnabled(!open);
-    },
-    onTouchMove: (x, y) => {
-      player?.setTouchMove(x, y);
-    },
-    onTouchJump: () => {
-      if (gameStarted && !hud.isWorldMapOpen()) player?.tryJump();
-    },
-    onTouchMount: () => {
-      if (gameStarted && !hud.isWorldMapOpen()) handleInteract();
-    },
+    onToggleMute: () => hud.setMuteDisplay(audio.toggleMute()),
+    onMapToggle: (open) => { if (!shot && gameStarted) player?.setInputEnabled(!open); },
+    onTouchMove: (x, y) => player?.setTouchMove(x, y),
+    onTouchJump: () => { if (gameStarted && !hud.isWorldMapOpen()) player?.tryJump(); },
+    onTouchMount: () => { if (gameStarted && !hud.isWorldMapOpen()) handleInteract(); },
   });
   quests = createQuestSystem({
-    scene,
-    hud,
-    audio,
-    onFestivalComplete: () => {
-      setNightAtmosphere(true);
-    },
+    scene, hud, audio,
+    onFestivalComplete: () => setNightAtmosphere(true),
     onFireflyReward: () => {
       player?.setInfiniteStamina(true);
       courier.setGoldenLantern(true);
       horse.setGoldenAura(true);
     },
   });
+  shrinePuzzle = createShrinePuzzle({ scene, hud, audio, onSolved: () => saveGame() });
+  horseRace = createHorseRace({ scene, hud, audio });
+  dayNight = createDayNightCycle({ sky, water, landmarks, quests, hud, applyDayNightLights });
   player = createPlayerController({
-    courier,
-    horse,
-    domElement: canvas,
+    courier, horse, domElement: canvas,
     onToast: (msg, dur) => hud.showToast(msg, dur),
     onInteract: handleInteract,
-    audio,
-    colliders: worldColliders,
+    audio, colliders: worldColliders,
   });
   hud.setTitleFirstDelivery(player.state, quests.state);
-  const wakeAudio = () => {
-    if (gameStarted) audio.start();
-  };
+
+  const wakeAudio = () => { if (gameStarted) audio.start(); };
   window.addEventListener('pointerdown', wakeAudio);
   window.addEventListener('keydown', wakeAudio);
   window.addEventListener('keydown', (e) => {
@@ -253,9 +278,7 @@ function initLanternValeGame() {
     if (e.code === 'KeyN' || keyLower === 'n') {
       const muted = audio.toggleMute();
       hud.setMuteDisplay(muted);
-      if (gameStarted || shot) {
-        hud.showToast(muted ? 'Sound muted (press N to unmute)' : 'Sound enabled', 2.0);
-      }
+      if (gameStarted || shot) hud.showToast(muted ? 'Sound muted (press N to unmute)' : 'Sound enabled', 2.0);
       return;
     }
     if (!gameStarted && !shot) return;
@@ -282,89 +305,83 @@ function initLanternValeGame() {
       hud.setWorldMapOpen(false);
     }
   });
-  // ---- Screenshot Preset Mode (?shot=1..4) ----
+
+  // ---- Screenshot Preset Mode (?shot=1..10, fixed lighting — never cycled) ----
   if (shot !== null) {
     gameStarted = true;
     document.body.classList.add('shot-mode');
     applyShotPreset(shot, {
-      player,
-      horse,
-      quests,
-      hud,
-      sky,
-      setSunLightFromDir,
-      setNightAtmosphere,
-      landmarks,
+      player, horse, quests, hud, sky,
+      setSunLightFromDir, setNightAtmosphere, landmarks, shrinePuzzle, horseRace,
     });
   }
-  // ---- Window Resize ----
+
   window.addEventListener('resize', () => {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
-    if (hud.isWorldMapOpen()) {
-      hud.drawWorldMap(player.state, quests.state, clockTime);
-    }
+    if (hud.isWorldMapOpen()) hud.drawWorldMap(player.state, quests.state, clockTime);
   });
-  // ---- Keep directional shadow frustum tightly centered around the player ----
+
   function updateShadowCamera(focusPos) {
     const snap = 2.0;
     const fx = Math.round(focusPos.x / snap) * snap;
     const fy = Math.round(focusPos.y / snap) * snap;
     const fz = Math.round(focusPos.z / snap) * snap;
     sunLight.target.position.set(fx, fy, fz);
-    sunLight.position.set(
-      fx + currentSunDir.x * 180,
-      fy + currentSunDir.y * 180,
-      fz + currentSunDir.z * 180
-    );
+    sunLight.position.set(fx + currentSunDir.x * 180, fy + currentSunDir.y * 180, fz + currentSunDir.z * 180);
     sunLight.target.updateMatrixWorld();
   }
+
   // ---- Main Animation Loop ----
-  let lastNow = performance.now();
-  let clockTime = 1.6;
-  let renderedFrames = 0;
+  let lastNow = performance.now(), clockTime = 1.6, renderedFrames = 0;
   const villageCenter = new THREE.Vector3(LANDMARK_BY_ID.village.x + 25, 16, LANDMARK_BY_ID.village.z - 25);
+
   function animate(now) {
     requestAnimationFrame(animate);
-    if (paused) {
-      lastNow = now;
-      renderer.render(scene, camera);
-      return;
-    }
+    if (paused) { lastNow = now; renderer.render(scene, camera); return; }
     const dt = Math.min(0.05, Math.max(0.001, (now - lastNow) / 1000));
     lastNow = now;
     clockTime += dt;
+
+    dayNight.updateDayNightCycle(dt, { isShot: shot !== null, isStarted: gameStarted, isFestivalFinished: quests.state.finished });
     water.update(clockTime, scene.fog);
     nature.update(clockTime);
     landmarks.update(clockTime, dt, gameStarted ? player.state.pos : null);
     sky.update(clockTime, dt, player.state.pos);
+    shrinePuzzle.update(dt, clockTime, gameStarted ? player.state.pos : null, gameStarted && shot === null);
+
     if (shot !== null) {
       player.update(dt, clockTime, camera, true);
       quests.update(dt, clockTime, player.state.pos, false);
-      hud.update(dt, clockTime, player.state, quests.state, null);
+      hud.update(dt, clockTime, player.state, quests.state, { raceHud: horseRace.getHudState(player.state) });
       updateShadowCamera(player.state.pos);
     } else if (!gameStarted) {
-      const angle = clockTime * 0.11 + 2.35;
-      const orbitR = 135;
-      camera.position.set(
-        villageCenter.x + Math.cos(angle) * orbitR,
-        52 + Math.sin(clockTime * 0.25) * 6,
-        villageCenter.z + Math.sin(angle) * orbitR
-      );
+      const angle = clockTime * 0.11 + 2.35, orbitR = 135;
+      camera.position.set(villageCenter.x + Math.cos(angle) * orbitR, 52 + Math.sin(clockTime * 0.25) * 6, villageCenter.z + Math.sin(angle) * orbitR);
       camera.lookAt(villageCenter.x - 10, 14, villageCenter.z - 15);
       quests.update(dt, clockTime, null, false);
       updateShadowCamera(villageCenter);
     } else {
       player.update(dt, clockTime, camera, false);
       quests.update(dt, clockTime, player.state.pos, true);
-      const nearNpc = quests.state.inDeliveryRange
+      horseRace.updateRaceCheckpoints(dt, clockTime, player.state);
+      const shrineTarget = quests.state.inDeliveryRange ? null : shrinePuzzle.getInteractState(player.state.pos);
+      const raceTarget = (quests.state.inDeliveryRange || shrineTarget) ? null : horseRace.getInteractState(player.state);
+      const customPrompt = shrineTarget?.prompt || raceTarget?.prompt || null;
+      const customTouchLabel = shrineTarget
+        ? (shrineTarget.kind === 'lantern' ? 'Light' : 'Watch')
+        : (raceTarget?.kind === 'raceStart' ? 'Race' : null);
+      const nearNpc = (quests.state.inDeliveryRange || shrineTarget || raceTarget)
         ? null
         : landmarks.findNearestTalkableNpc(player.state.pos, NPC_TALK_RADIUS);
       hud.update(dt, clockTime, player.state, quests.state, {
         canDeliver: quests.state.inDeliveryRange,
+        customPrompt,
+        customTouchLabel,
         nearNpc,
+        raceHud: horseRace.getHudState(player.state),
       });
       audio.update(dt);
       if (now - lastSaveAt > 5000) { lastSaveAt = now; saveGame(); }
@@ -372,9 +389,7 @@ function initLanternValeGame() {
     }
     renderer.render(scene, camera);
     renderedFrames++;
-    if (renderedFrames === 4 && !window.__gameReady) {
-      window.__gameReady = true;
-    }
+    if (renderedFrames === 4 && !window.__gameReady) window.__gameReady = true;
   }
   requestAnimationFrame(animate);
 }

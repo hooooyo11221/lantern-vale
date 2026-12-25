@@ -1,5 +1,5 @@
-// Composed screenshot presets for ?shot=1..7 (gracefully ignoring ?seed=)
-import { BRIDGE_SPEC } from './config.js';
+// Composed screenshot presets for ?shot=1..10 (gracefully ignoring ?seed=; fixed time-of-day)
+import { BRIDGE_SPEC, LANDMARK_BY_ID } from './config.js';
 import { getTerrainHeight, getWalkableHeight } from './terrain.js';
 
 function bridgeLocalToWorld(lx, lz) {
@@ -16,13 +16,13 @@ export function parseQueryOptions() {
   // Accept seed parameter gracefully while keeping the island deterministic
   const seed = params.get('seed');
   const shotNum = rawShot ? parseInt(rawShot, 10) : null;
-  const shot = shotNum >= 1 && shotNum <= 7 ? shotNum : null;
+  const shot = shotNum >= 1 && shotNum <= 10 ? shotNum : null;
   return { shot, seed };
 }
 
 export function applyShotPreset(
   shotNum,
-  { player, horse, quests, hud, sky, setSunLightFromDir, setNightAtmosphere, landmarks }
+  { player, horse, quests, hud, sky, setSunLightFromDir, setNightAtmosphere, landmarks, shrinePuzzle, horseRace }
 ) {
   hud.hideTitleOverlay();
   player.setInputEnabled(false);
@@ -204,6 +204,89 @@ export function applyShotPreset(
       horseYaw: 0.9,
       camPos: [68, py + 5.5, 98],
       camTarget: [102, py + 2, 62],
+    });
+    return { freezeDust: false };
+  }
+
+  if (shotNum === 8) {
+    // Mountain Shrine Puzzle at night: 4 lit stone lanterns, swirling golden spirit fireflies & radiant shrine gate
+    setNightAtmosphere(true);
+    hud.setTimeOfDay('Night', 'moon', '22:15');
+    quests.setPresetState(3, 18);
+    shrinePuzzle?.setPresetSolved();
+    hud.showBanner('The Shrine Lanterns Sing!', 'All four sacred braziers resonate above Lantern Vale', 60.0);
+
+    const sh = LANDMARK_BY_ID.shrine;
+    const px = sh.x - 2.6;
+    const pz = sh.z + 17.5;
+    const py = getWalkableHeight(px, pz);
+    player.setPose({
+      x: px,
+      z: pz,
+      yaw: 2.95,
+      mounted: false,
+      speed: 0,
+      horseX: sh.x - 11.2,
+      horseZ: sh.z + 18.2,
+      horseYaw: 1.9,
+      camPos: [sh.x + 1.8, py + 5.4, sh.z + 28.5],
+      camTarget: [sh.x, py + 6.4, sh.z + 2.0],
+    });
+    return { freezeDust: false };
+  }
+
+  if (shotNum === 9) {
+    // Valley Horse Race: galloping on horseback through a glowing checkpoint gate with twin flags & race HUD timer
+    const sunDir = sky.setSunElevation(14.5);
+    setSunLightFromDir(sunDir, 14.5);
+    hud.setTimeOfDay('Dusk', 'dusk', '18:30');
+    quests.setPresetState(1, 14);
+    horseRace?.setPresetRace(1, 11.4);
+
+    const px = 51.2;
+    const pz = -6.4;
+    const py = getWalkableHeight(px, pz);
+    const camX = 42.2;
+    const camZ = -11.4;
+    const camY = Math.max(py + 2.6, getTerrainHeight(camX, camZ) + 2.0);
+    player.setPose({
+      x: px,
+      z: pz,
+      yaw: 1.25,
+      mounted: true,
+      speed: 28,
+      camPos: [camX, camY, camZ],
+      camTarget: [62, py + 2.5, -1.5],
+    });
+    horse.setGallopPhase(4.45);
+    horse.updateAnimation(0.016, 2.4, { speed: 28, maxSpeed: 29, turnRate: 0.15, freezeDust: true });
+    horse.seedGallopDustTrail();
+    return { freezeDust: true };
+  }
+
+  if (shotNum === 10) {
+    // Night Village: closed market stalls, warm glowing cottage windows & villagers walking home to lit porches
+    const moonDir = sky.setNightMode(true);
+    setSunLightFromDir(moonDir, -10, true);
+    landmarks.setNightVillagePreset();
+    quests.setPresetState(1, 16);
+    quests.setNightVisibility(1.0);
+    hud.setTimeOfDay('Night', 'moon', '23:15');
+
+    const px = -99.0;
+    const pz = 54.0;
+    const py = getWalkableHeight(px, pz);
+    player.setPose({
+      x: px,
+      z: pz,
+      yaw: 2.35,
+      mounted: false,
+      speed: 0,
+      horseX: -84.0,
+      horseZ: 56.5,
+      horseYaw: -2.1,
+      camPos: [-107.5, py + 3.6, 61.5],
+      camTarget: [-90.0, py + 3.0, 36.0],
     });
     return { freezeDust: false };
   }

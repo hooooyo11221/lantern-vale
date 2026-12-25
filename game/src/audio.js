@@ -220,6 +220,40 @@ export function createAudioEngine() {
     playPluckAt(440.0, 0.09, 0.45, 0.0);
     playPluckAt(587.33, 0.085, 0.55, 0.08);
   }
+  function playShrineTone(stepIndex = 0) {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const tones = [392.0, 493.88, 587.33, 783.99];
+    const f = tones[stepIndex % tones.length];
+    playPluckAt(f, 0.13, 1.35, 0.0);
+    playPluckAt(f * 1.5, 0.06, 1.1, 0.04);
+  }
+  function playShrineFail() {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    playPluckAt(246.94, 0.11, 0.5, 0.0);
+    playPluckAt(196.0, 0.12, 0.7, 0.12);
+  }
+  function playShrineSolved() {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const notes = [392.0, 493.88, 587.33, 783.99, 987.77, 1174.66];
+    for (let i = 0; i < notes.length; i++) playPluckAt(notes[i], 0.13, 1.85, i * 0.085);
+  }
+  function playRaceStart() {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    playPluckAt(440.0, 0.12, 0.35, 0.0);
+    playPluckAt(554.37, 0.12, 0.35, 0.12);
+    playPluckAt(659.25, 0.15, 0.75, 0.24);
+  }
+  function playRaceCheckpoint(gateIndex = 1) {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const f = PENTATONIC[Math.min(PENTATONIC.length - 1, 2 + (gateIndex % 6))];
+    playPluckAt(f, 0.13, 0.55, 0.0);
+    playPluckAt(f * 1.5, 0.1, 0.65, 0.06);
+  }
+  function playRaceFinish() {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    const fanfare = [440.0, 587.33, 739.99, 880.0, 1174.66];
+    for (let i = 0; i < fanfare.length; i++) playPluckAt(fanfare[i], 0.14, 1.4, i * 0.08);
+  }
   function playPickup() {
     if (!ctx || muted || ctx.state !== 'running') return;
     playPluckAt(587.33, 0.13, 0.55, 0.0);
@@ -288,6 +322,12 @@ export function createAudioEngine() {
     playJump,
     playMount,
     playNpcGreet,
+    playShrineTone,
+    playShrineFail,
+    playShrineSolved,
+    playRaceStart,
+    playRaceCheckpoint,
+    playRaceFinish,
     playPickup,
     playViewpointChime,
     playDeliveryChime,

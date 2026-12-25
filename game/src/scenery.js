@@ -3,12 +3,10 @@ import * as THREE from 'three';
 import { WATER_LEVEL, PALETTE, BRIDGE_SPEC } from './config.js';
 import { createRng, clamp, lerp, smoothstep } from './random.js';
 import { buildWorldData, getTerrainHeight, getRiverInfo } from './terrain.js';
-
 export function createWaterAndRiver() {
   const wd = buildWorldData();
   const group = new THREE.Group();
   group.name = 'waterGroup';
-
   // 1. Wide animated ocean plane with per-pixel wave ripples, golden sunset reflection band & coastal shallows
   const oceanGeo = new THREE.PlaneGeometry(2400, 2400, 96, 96);
   oceanGeo.rotateX(-Math.PI / 2);
@@ -25,7 +23,6 @@ export function createWaterAndRiver() {
   const cTmp = new THREE.Color();
   const sunDirX = Math.sin(1.18);
   const sunDirZ = -Math.cos(1.18);
-
   for (let i = 0; i < oPos.count; i++) {
     const x = oPos.getX(i);
     const z = oPos.getZ(i);
@@ -47,7 +44,6 @@ export function createWaterAndRiver() {
       }
     } else {
       oWaveAmp[i] = 1.0;
-      // Keep deep sea rich teal-cerulean so warm fog blends it cleanly to the golden horizon without grey mud
       const farT = smoothstep(420, 1180, dist);
       cTmp.copy(cDeep).lerp(cFarDusk, farT * 0.55);
       const sunAlign = Math.max(0, (x / dist) * sunDirX + (z / dist) * sunDirZ);
@@ -59,7 +55,6 @@ export function createWaterAndRiver() {
     oCols[i * 3 + 2] = cTmp.b;
   }
   oceanGeo.setAttribute('color', new THREE.BufferAttribute(oCols, 3));
-
   const oceanUniforms = {
     uTime: { value: 0 },
     uSunDir: { value: new THREE.Vector3(Math.sin(1.18) * Math.cos(0.27), Math.sin(0.27), -Math.cos(1.18) * Math.cos(0.27)).normalize() },
@@ -159,7 +154,6 @@ export function createWaterAndRiver() {
   oceanMesh.position.y = WATER_LEVEL;
   oceanMesh.receiveShadow = false;
   group.add(oceanMesh);
-
   // 1b. Crisp animated coastal surf foam ribbon hugging the island shoreline (marching-squares contour)
   const surfVerts = [];
   const surfEdge = [];
@@ -198,30 +192,24 @@ export function createWaterAndRiver() {
         const minH = Math.min(h00, h10, h01, h11);
         const maxH = Math.max(h00, h10, h01, h11);
         if (minH >= 0 || maxH <= 0) continue;
-
         const cx = x0 + step * 0.5;
         const cz = z0 + step * 0.5;
-        // Skip interior river banks & Mirror Lake where riverMesh sits slightly higher
         if (cz < 224 && Math.hypot(cx, cz) < 255) {
           const rv = getRiverInfo(cx, cz);
           if (rv.dist < rv.halfWidth * 1.25) continue;
         }
-
         const cross = [];
         addEdgePt(x0, z0, h00, x1, z0, h10, cross);
         addEdgePt(x1, z0, h10, x1, z1, h11, cross);
         addEdgePt(x1, z1, h11, x0, z1, h01, cross);
         addEdgePt(x0, z1, h01, x0, z0, h00, cross);
         if (cross.length < 2) continue;
-
         const [ax, az] = cross[0];
         const [bx, bz] = cross[1];
         const dx = bx - ax;
         const dz = bz - az;
         const segLen = Math.hypot(dx, dz);
         if (segLen < 0.25) continue;
-
-        // Seaward normal pointing downhill toward water (h < 0)
         let nx = -dz / segLen;
         let nz = dx / segLen;
         const mx = (ax + bx) * 0.5;
@@ -230,11 +218,9 @@ export function createWaterAndRiver() {
           nx = -nx;
           nz = -nz;
         }
-
         const baseV = surfVerts.length / 3;
         const phA = (ax * 0.13 + az * 0.11);
         const phB = (bx * 0.13 + bz * 0.11);
-        // 3 cross-shore rows: shore edge (-0.6m), surf crest (+1.8m), outer sea wash (+7.2m)
         const offsets = [-0.6, 1.8, 7.2];
         const edges = [0.0, 0.32, 1.0];
         for (let r = 0; r < 3; r++) {
@@ -306,7 +292,6 @@ export function createWaterAndRiver() {
   const surfFoamMesh = new THREE.Mesh(surfGeo, surfMat);
   surfFoamMesh.renderOrder = 2;
   group.add(surfFoamMesh);
-
   // 2. River ribbon following the valley centerline with soft sunlit bank-foam highlights
   const pts = wd.riverPoints;
   const riverVerts = [];
@@ -315,7 +300,6 @@ export function createWaterAndRiver() {
   const riverBaseMeta = [];
   const cRiverEdge = new THREE.Color(0x98d8ce);
   const cRiverMid = new THREE.Color(0x419fae);
-
   for (let i = 0; i < pts.length; i++) {
     const p = pts[i];
     const prev = pts[Math.max(0, i - 1)];
@@ -327,13 +311,11 @@ export function createWaterAndRiver() {
     tz /= tl;
     const nx = -tz;
     const nz = tx;
-
     const u = i / (pts.length - 1);
     const baseW = lerp(11.5, 22.0, smoothstep(0.0, 0.92, u));
     const lakeW = Math.exp(-Math.pow((u - 0.56) / 0.085, 2)) * 27;
     const halfW = baseW + lakeW;
     const riverY = WATER_LEVEL + 0.12 + (1 - smoothstep(0.0, 0.16, u)) * 0.25;
-
     for (let s = -1; s <= 1; s++) {
       const vx = p[0] + nx * halfW * s;
       const vz = p[1] + nz * halfW * s;
@@ -348,13 +330,11 @@ export function createWaterAndRiver() {
       riverIdx.push(row + 1, row + 4, row + 2, row + 2, row + 4, row + 5);
     }
   }
-
   const riverGeo = new THREE.BufferGeometry();
   riverGeo.setAttribute('position', new THREE.Float32BufferAttribute(riverVerts, 3));
   riverGeo.setAttribute('color', new THREE.Float32BufferAttribute(riverCols, 3));
   riverGeo.setIndex(riverIdx);
   riverGeo.computeVertexNormals();
-
   const riverMat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     flatShading: true,
@@ -366,8 +346,6 @@ export function createWaterAndRiver() {
   const riverMesh = new THREE.Mesh(riverGeo, riverMat);
   riverMesh.receiveShadow = true;
   group.add(riverMesh);
-
-  // Delicate animated water-foam ripples encircling Stone Bridge piers & Harbour pilings
   const pierFoamMat = new THREE.MeshBasicMaterial({
     color: 0xf4f2e8,
     transparent: true,
@@ -386,7 +364,6 @@ export function createWaterAndRiver() {
     group.add(ring);
     pierFoamRings.push({ mesh: ring, baseScaleX: 1.0, baseScaleY: 1.85, phase: px * 0.2 });
   }
-
   // 3. Mountain waterfall cascade at the river's northern headwaters (-86, -196)
   const waterfallGroup = new THREE.Group();
   const wfY = getTerrainHeight(-86, -208);
@@ -407,8 +384,6 @@ export function createWaterAndRiver() {
   wfMesh.rotation.y = 0.45;
   wfMesh.rotation.x = -0.22;
   waterfallGroup.add(wfMesh);
-
-  // Foam mist puffs at base of waterfall
   const foamMat = new THREE.MeshStandardMaterial({
     color: 0xf7f2ea,
     transparent: true,
@@ -424,23 +399,21 @@ export function createWaterAndRiver() {
     foamPuffs.push({ mesh: puff, phase: i * 1.1 });
   }
   group.add(waterfallGroup);
-
   function setSunDir(dir) {
     oceanUniforms.uSunDir.value.copy(dir).normalize();
   }
-
-  function setNightMode(enabled) {
-    oceanUniforms.uNightMix.value = enabled ? 1.0 : 0.0;
+  function setNightMix(mix) {
+    oceanUniforms.uNightMix.value = clamp(mix, 0, 1);
   }
-
+  function setNightMode(enabled) {
+    setNightMix(enabled ? 1.0 : 0.0);
+  }
   function update(time, fog = null) {
     oceanUniforms.uTime.value = time;
     if (fog) {
       oceanUniforms.uFogColor.value.copy(fog.color);
       oceanUniforms.uFogDensity.value = fog.density ?? 0.00142;
     }
-
-    // Gentle ocean wave animation (damped near shore so surf ribbon stays flush)
     for (let i = 0; i < oPos.count; i++) {
       const x = oPos.getX(i);
       const z = oPos.getZ(i);
@@ -452,8 +425,6 @@ export function createWaterAndRiver() {
       oPos.setY(i, oBaseY[i] + wave);
     }
     oPos.needsUpdate = true;
-
-    // Gentle river surface ripple
     const rPos = riverGeo.attributes.position;
     for (let i = 0; i < rPos.count; i++) {
       const m = riverBaseMeta[i];
@@ -461,8 +432,6 @@ export function createWaterAndRiver() {
       rPos.setY(i, m.baseY + ripple);
     }
     rPos.needsUpdate = true;
-
-    // Bobbing waterfall mist & bridge pier foam ripples
     for (let i = 0; i < foamPuffs.length; i++) {
       const fp = foamPuffs[i];
       const s = 0.85 + Math.sin(time * 2.6 + fp.phase) * 0.22;
@@ -475,28 +444,22 @@ export function createWaterAndRiver() {
       pr.mesh.scale.set(pr.baseScaleX * pulse, pr.baseScaleY * pulse, 1);
     }
   }
-
-  return { group, oceanMesh, surfFoamMesh, riverMesh, waterfallGroup, setSunDir, setNightMode, update };
+  return { group, oceanMesh, surfFoamMesh, riverMesh, waterfallGroup, setSunDir, setNightMix, setNightMode, update };
 }
 export function createSkyAndAtmosphere(scene) {
   const rng = createRng(88421);
   const group = new THREE.Group();
   group.name = 'skyAtmosphere';
-
-  // Default golden-hour sun direction (ENE azimuth ~68 deg, elevation ~15.5 deg)
-  const sunAzimuth = 1.18; // radians from -Z toward +X
+  let sunAzimuth = 1.18; // radians from -Z toward +X
   let sunElevation = 0.27;
   const sunDir = new THREE.Vector3();
-  // Pale silver moon high in the NNE night sky (visible cleanly in open upper-right sky during finale night)
   const moonDir = new THREE.Vector3(0.47, 0.45, -0.76).normalize();
-
-  function computeSunDir(elevRad) {
+  function computeSunDir(elevRad, azRad = sunAzimuth) {
     const cosE = Math.cos(elevRad);
-    sunDir.set(Math.sin(sunAzimuth) * cosE, Math.sin(elevRad), -Math.cos(sunAzimuth) * cosE).normalize();
+    sunDir.set(Math.sin(azRad) * cosE, Math.sin(elevRad), -Math.cos(azRad) * cosE).normalize();
     return sunDir;
   }
-  computeSunDir(sunElevation);
-
+  computeSunDir(sunElevation, sunAzimuth);
   // 1. Procedural shader sky dome with smooth multi-stop sunset gradient, night sky mode & crisp moon/sun disc
   const skyGeo = new THREE.SphereGeometry(1450, 24, 16);
   const skyUniforms = {
@@ -575,7 +538,6 @@ export function createSkyAndAtmosphere(scene) {
   });
   const skyMesh = new THREE.Mesh(skyGeo, skyMat);
   group.add(skyMesh);
-
   // 2. Distant horizon mountain silhouettes surrounding the outer sea
   const distantMountains = new THREE.Group();
   const distMat = new THREE.MeshStandardMaterial({
@@ -589,7 +551,6 @@ export function createSkyAndAtmosphere(scene) {
   const ridgeCount = 26;
   for (let i = 0; i < ridgeCount; i++) {
     const a = (i / ridgeCount) * Math.PI * 2 + rng() * 0.15;
-    // Leave an open sea gap to the east-southeast for pure ocean horizon
     if (a > 1.2 && a < 2.2) continue;
     const rad = 760 + rng() * 240;
     const peakH = 55 + rng() * 95 + (Math.cos(a) < -0.2 ? 40 : 0);
@@ -601,7 +562,6 @@ export function createSkyAndAtmosphere(scene) {
     distantMountains.add(cone);
   }
   group.add(distantMountains);
-
   // 3. Soft, painterly golden-hour cumulus clouds with fuller cream crowns & warm peach undersides
   const cloudsGroup = new THREE.Group();
   const baseCloudGeo = new THREE.SphereGeometry(1, 10, 7);
@@ -618,7 +578,6 @@ export function createSkyAndAtmosphere(scene) {
     cCols[i * 3 + 2] = cMix.b;
   }
   baseCloudGeo.setAttribute('color', new THREE.BufferAttribute(cCols, 3));
-
   const cloudMat = new THREE.MeshBasicMaterial({
     vertexColors: true,
     transparent: true,
@@ -656,7 +615,6 @@ export function createSkyAndAtmosphere(scene) {
     clouds.push({ mesh: cluster, speed: 1.8 + rng() * 2.0 });
   }
   group.add(cloudsGroup);
-
   // 4. Floating golden dust motes (soft circular dots)
   const dustCount = 220;
   const dustPositions = new Float32Array(dustCount * 3);
@@ -694,7 +652,6 @@ export function createSkyAndAtmosphere(scene) {
   });
   const dustPoints = new THREE.Points(dustGeo, dustMat);
   group.add(dustPoints);
-
   // 4b. Lightweight starfield dome (hidden during golden-hour dusk, visible during finale night)
   const starRng = createRng(55907);
   const starCount = 260;
@@ -733,7 +690,6 @@ export function createSkyAndAtmosphere(scene) {
   const starsPoints = new THREE.Points(starGeo, starMat);
   starsPoints.visible = false;
   group.add(starsPoints);
-
   // 5. Flock of crisp low-poly birds with slender body & flapping wings circling lazily above the valley
   const birdsGroup = new THREE.Group();
   const birdMat = new THREE.MeshBasicMaterial({ color: 0x35262e, side: THREE.DoubleSide });
@@ -774,16 +730,28 @@ export function createSkyAndAtmosphere(scene) {
     });
   }
   group.add(birdsGroup);
-
   scene.add(group);
-
   let nightMode = false;
-
+  function resetDayVisuals() {
+    nightMode = false;
+    skyUniforms.uNightMix.value = 0.0;
+    skyUniforms.uSunColor.value.setHex(0xffc978);
+    if (scene.background) scene.background.setHex(PALETTE.skyHorizon);
+    cloudMat.color.setHex(0xffffff);
+    cloudMat.opacity = 0.74;
+    distMat.color.setHex(0x9e828e);
+    distMat.emissive.setHex(0x3b2832);
+    distMat.emissiveIntensity = 0.14;
+    dustMat.color.setHex(0xffe49a);
+    dustMat.opacity = 0.46;
+    starMat.opacity = 0.95;
+    starsPoints.visible = false;
+    birdsGroup.visible = true;
+  }
   function setNightMode(enabled) {
     nightMode = !!enabled;
     if (nightMode) {
       skyUniforms.uNightMix.value = 1.0;
-      // Calibrated for direct ShaderMaterial output so zenith reads deep midnight indigo & horizon deep blue-violet
       skyUniforms.uZenithColor.value.setHex(0x2b3c68);
       skyUniforms.uUpperMidColor.value.setHex(0x405487);
       skyUniforms.uLowerMidColor.value.setHex(0x5b6799);
@@ -797,59 +765,56 @@ export function createSkyAndAtmosphere(scene) {
       distMat.emissiveIntensity = 0.2;
       dustMat.color.setHex(0xffd878);
       dustMat.opacity = 0.58;
+      starMat.opacity = 0.95;
       starsPoints.visible = true;
       birdsGroup.visible = false;
       return moonDir.clone();
     }
-    skyUniforms.uNightMix.value = 0.0;
-    if (scene.background) scene.background.setHex(PALETTE.skyHorizon);
-    cloudMat.color.setHex(0xffffff);
-    cloudMat.opacity = 0.74;
-    distMat.color.setHex(0x9e828e);
-    distMat.emissive.setHex(0x3b2832);
-    distMat.emissiveIntensity = 0.14;
-    dustMat.color.setHex(0xffe49a);
-    dustMat.opacity = 0.46;
-    starsPoints.visible = false;
-    birdsGroup.visible = true;
+    resetDayVisuals();
     return setSunElevation(THREE.MathUtils.radToDeg(sunElevation));
   }
-
   function setSunElevation(deg) {
-    if (deg < 0) {
-      return setNightMode(true);
-    }
-    if (nightMode) {
-      nightMode = false;
-      skyUniforms.uNightMix.value = 0.0;
-      if (scene.background) scene.background.setHex(PALETTE.skyHorizon);
-      cloudMat.color.setHex(0xffffff);
-      cloudMat.opacity = 0.74;
-      distMat.color.setHex(0x9e828e);
-      distMat.emissive.setHex(0x3b2832);
-      distMat.emissiveIntensity = 0.14;
-      dustMat.color.setHex(0xffe49a);
-      dustMat.opacity = 0.46;
-      starsPoints.visible = false;
-      birdsGroup.visible = true;
-    }
+    if (deg < 0) return setNightMode(true);
+    if (nightMode) resetDayVisuals();
+    sunAzimuth = 1.18;
     sunElevation = THREE.MathUtils.degToRad(deg);
-    computeSunDir(sunElevation);
+    computeSunDir(sunElevation, sunAzimuth);
     skyUniforms.uSunDir.value.copy(sunDir);
-    // Shift sky & fog gently warmer/deeper at lower sunset angles without harsh banding
     const lowT = clamp((15.5 - deg) / 10, 0, 1);
     skyUniforms.uHorizonColor.value.setHex(0xf2b57e).lerp(new THREE.Color(0xeb8e5c), lowT);
     skyUniforms.uLowerMidColor.value.setHex(0xe09b7c).lerp(new THREE.Color(0xc97b6d), lowT);
     skyUniforms.uUpperMidColor.value.setHex(0x9b798c).lerp(new THREE.Color(0x7c5d78), lowT);
     skyUniforms.uZenithColor.value.setHex(0x36527a).lerp(new THREE.Color(0x283a61), lowT);
-    if (scene.fog) {
-      scene.fog.color.setHex(PALETTE.fogColor).lerp(new THREE.Color(0xd68860), lowT);
-    }
+    if (scene.fog) scene.fog.color.setHex(PALETTE.fogColor).lerp(new THREE.Color(0xd68860), lowT);
     return sunDir.clone();
   }
-
+  function applyAtmosphereFrame(f) {
+    const nm = clamp(f.night, 0, 1);
+    nightMode = nm > 0.5;
+    sunAzimuth = f.az;
+    sunElevation = THREE.MathUtils.degToRad(Math.max(1, f.elev));
+    computeSunDir(sunElevation, sunAzimuth);
+    skyUniforms.uSunDir.value.copy(sunDir);
+    skyUniforms.uNightMix.value = nm;
+    skyUniforms.uZenithColor.value.setHex(f.zenith);
+    skyUniforms.uUpperMidColor.value.setHex(f.upper);
+    skyUniforms.uLowerMidColor.value.setHex(f.lower);
+    skyUniforms.uHorizonColor.value.setHex(f.horiz);
+    skyUniforms.uSunColor.value.setHex(f.sunCol);
+    if (scene.background) scene.background.setHex(f.bg);
+    if (scene.fog) scene.fog.color.setHex(f.fog);
+    cloudMat.color.setHex(f.cloud);
+    cloudMat.opacity = f.cloudOp;
+    distMat.color.setHex(f.dist);
+    distMat.emissive.setHex(nm > 0.5 ? 0x0c1026 : 0x3b2832);
+    distMat.emissiveIntensity = lerp(0.14, 0.2, nm);
+    dustMat.opacity = lerp(0.46, 0.62, nm);
+    starsPoints.visible = nm > 0.2;
+    starMat.opacity = clamp((nm - 0.2) / 0.65, 0, 1) * 0.95;
+    birdsGroup.visible = nm < 0.45;
+    return sunDir.clone().lerp(moonDir, nm).normalize();
+  }
   function update(time, dt, playerPos) {
-    // Keep sky dome & starfield centered on player so horizon never clips
     if (playerPos) {
       skyMesh.position.set(playerPos.x, 0, playerPos.z);
       starsPoints.position.set(playerPos.x, 0, playerPos.z);
@@ -870,7 +835,6 @@ export function createSkyAndAtmosphere(scene) {
       );
     }
     dPos.needsUpdate = true;
-
     if (birdsGroup.visible) {
       for (let i = 0; i < birds.length; i++) {
         const b = birds[i];
@@ -886,6 +850,5 @@ export function createSkyAndAtmosphere(scene) {
       }
     }
   }
-
-  return { group, skyMesh, sunDir, moonDir, setSunElevation, setNightMode, update };
+  return { group, skyMesh, sunDir, moonDir, setSunElevation, setNightMode, applyAtmosphereFrame, update };
 }

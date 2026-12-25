@@ -688,6 +688,16 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
       p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
     }
   }
+  function setNightVisibility(nightFactor = 0) {
+    const nf = THREE.MathUtils.clamp(nightFactor, 0, 1);
+    ffSpriteMat.opacity = THREE.MathUtils.lerp(0.5, 0.94, nf);
+    ffOrbMat.color.setHex(0xffec92).lerp(new THREE.Color(0xfff9c4), nf * 0.65);
+    const sc = THREE.MathUtils.lerp(0.9, 1.55, nf);
+    for (let i = 0; i < fireflies.length; i++) {
+      const halo = fireflies[i].group.children[1];
+      if (halo) halo.scale.set(sc, sc, 1);
+    }
+  }
   scene.add(group);
   return {
     state,
@@ -699,6 +709,7 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
     restoreSaveData,
     setPresetState,
     seedFestivalFireworks,
+    setNightVisibility,
     update,
   };
 }
