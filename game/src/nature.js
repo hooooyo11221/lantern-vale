@@ -56,7 +56,7 @@ export function createNature(scene) {
 
   // ---- 1. Instanced Pine Trees (trunk + 3 tiered low-poly cones) ----
   const pineData = [];
-  const pinePalette = [0x2a543b, 0x35643f, 0x457340, 0x264b39, 0x3d6d46];
+  const pinePalette = [0x356747, 0x41784d, 0x56864b, 0x315b46, 0x4b7b51];
 
   // Dense organic scatter across hills, coast forest, and mountain foothills
   for (let attempt = 0; attempt < 6800 && pineData.length < 1850; attempt++) {
@@ -167,7 +167,7 @@ export function createNature(scene) {
 
   // ---- 2. Instanced Round Meadow & Autumn-Tinted Trees ----
   const roundData = [];
-  const roundPalette = [0x588237, 0x769c3f, 0xc98b34, 0xd69f3b, 0xba5e33, 0x628c3a];
+  const roundPalette = [0x638c3e, 0x83a348, 0xd69a3c, 0xe0ad49, 0xc66a3b, 0x709444];
 
   for (let attempt = 0; attempt < 2200 && roundData.length < 420; attempt++) {
     const x = (rng() - 0.5) * 680;

@@ -22,12 +22,12 @@ export function createCourierModel() {
   const bodyRoot = new THREE.Group();
   root.add(bodyRoot);
 
-  const matTunic = flatMat(0x2e6478);      // Deep teal-blue courier coat
+  const matTunic = flatMat(0x397f91);      // Deep teal-blue courier coat
   const matTrim = flatMat(0xe8b854);       // Golden trim
   const matPants = flatMat(0x4a3b32);
   const matBoot = flatMat(0x2f231d);
   const matSkin = flatMat(0xf2c8a0);
-  const matHat = flatMat(0x5b3b28);
+  const matHat = flatMat(0x68452e);
   const matScarf = flatMat(0xd94e36);      // Warm vermilion scarf that pops in screenshots!
   const matPack = flatMat(0x734a2e);
   const matLantern = flatMat(0xfff1be, { emissive: PALETTE.lanternGlow, emissiveIntensity: 1.6, roughness: 0.25 });
@@ -247,7 +247,7 @@ export function createHorseModel(scene) {
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
 
-  const matCoat = flatMat(0x9a5532);       // Rich warm chestnut coat
+  const matCoat = flatMat(0xb66a3b);       // Rich warm chestnut coat
   const matCoatDark = flatMat(0x522e1d);   // Mane, hooves, tail
   const matBlaze = flatMat(0xf2e4cc);      // Cream forehead blaze
   const matSaddle = flatMat(0x5c3621);     // Leather saddle

@@ -45,7 +45,7 @@ export function createQuestSystem({ scene, hud, audio }) {
   const innerBeamMat = new THREE.MeshBasicMaterial({
     color: 0xffeeb0,
     transparent: true,
-    opacity: 0.34,
+    opacity: 0.42,
     side: THREE.DoubleSide,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
@@ -263,7 +263,7 @@ export function createQuestSystem({ scene, hud, audio }) {
       innerRing.rotation.z = time * 0.9;
       markerLantern.position.y = 3.2 + Math.sin(time * 2.4) * 0.45;
       markerLantern.rotation.y = time * 1.4;
-      outerBeamMat.opacity = 0.16 + Math.sin(time * 2.2) * 0.03;
+      outerBeamMat.opacity = 0.22 + Math.sin(time * 2.2) * 0.03;
       beaconHalo.scale.set(4.5 + Math.sin(time * 3.2) * 0.45, 4.5 + Math.sin(time * 3.2) * 0.45, 1);
 
       // Check delivery arrival
