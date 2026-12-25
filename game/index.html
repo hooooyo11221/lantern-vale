@@ -53,7 +53,7 @@
     }
 
     body.map-open #game-canvas {
-      filter: blur(7px) brightness(0.75);
+      filter: blur(2.5px) brightness(0.92);
     }
 
     body.shot-mode *, body.shot-mode #game-canvas {
@@ -494,6 +494,42 @@
       transition: width 0.08s linear;
     }
 
+    #stamina-fill.infinite {
+      background: linear-gradient(90deg, #ffd24c, #fff5b0);
+      box-shadow: 0 0 14px rgba(255, 224, 112, 0.95);
+    }
+
+    /* Contextual Interaction Prompt (Deliver Lantern / Talk to Villager) */
+    #interact-prompt {
+      position: fixed;
+      bottom: 146px;
+      left: 50%;
+      transform: translateX(-50%) translateY(8px);
+      padding: 9px 22px;
+      background: linear-gradient(135deg, rgba(64, 38, 18, 0.94), rgba(38, 22, 12, 0.94));
+      border: 1.5px solid var(--gold);
+      border-radius: 99px;
+      color: var(--gold);
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      box-shadow: var(--shadow), 0 0 18px rgba(255, 212, 92, 0.35);
+      opacity: 0;
+      transition: all 0.22s ease;
+      z-index: 32;
+      white-space: nowrap;
+      pointer-events: none;
+    }
+
+    #interact-prompt.visible {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    body.map-open #interact-prompt {
+      opacity: 0;
+    }
+
     /* Centre Toast & Delivery Banner */
     #toast-box {
       position: fixed;
@@ -564,7 +600,7 @@
       align-items: center;
       justify-content: center;
       padding: 20px;
-      background: rgba(24, 16, 12, 0.45);
+      background: rgba(24, 16, 12, 0.22);
       backdrop-filter: none;
       -webkit-backdrop-filter: none;
       pointer-events: none;
@@ -573,19 +609,19 @@
 
     #world-map-overlay.visible {
       display: flex;
-      backdrop-filter: blur(6px);
-      -webkit-backdrop-filter: blur(6px);
+      backdrop-filter: blur(2px);
+      -webkit-backdrop-filter: blur(2px);
       pointer-events: auto;
     }
 
     .parchment-frame {
       position: relative;
-      width: min(1140px, 96vw);
-      height: min(670px, 90vh);
+      width: min(1100px, 93vw);
+      height: min(636px, 87vh);
       border-radius: 18px;
       border: 3px solid #d9b272;
       background: #2b4e5a;
-      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.65), inset 0 0 0 3px rgba(62, 38, 22, 0.6);
+      box-shadow: 0 20px 60px rgba(0, 0, 0, 0.58), inset 0 0 0 3px rgba(62, 38, 22, 0.6);
       overflow: hidden;
     }
 
@@ -1157,7 +1193,7 @@
         <div><strong>WASD</strong> — Move / Steer</div>
         <div><strong>Mouse Drag / Q·E</strong> — Orbit Camera</div>
         <div><strong>Shift / Space</strong> — Sprint / Jump</div>
-        <div><strong>F</strong> — Mount &amp; Dismount Horse</div>
+        <div><strong>F</strong> — Deliver / Talk / Mount Horse</div>
         <div><strong>M</strong> — Parchment World Map</div>
         <div><strong>N</strong> — Mute / Unmute Audio</div>
         <div><strong>Touch</strong> — Joystick to move, push fully to sprint</div>
@@ -1198,7 +1234,7 @@
     <div id="bottom-left">
       <div id="mount-hint">Press F to mount your horse</div>
       <div id="controls-hint">
-        <kbd>WASD</kbd> Move · <kbd>Shift</kbd> Sprint · <kbd>Space</kbd> Jump · <kbd>F</kbd> Horse<br />
+        <kbd>WASD</kbd> Move · <kbd>Shift</kbd> Sprint · <kbd>Space</kbd> Jump · <kbd>F</kbd> Interact / Horse<br />
         <kbd>Drag</kbd> / <kbd>Q</kbd><kbd>E</kbd> Camera · <kbd>M</kbd> Map · <span id="mute-status">Sound: On (N)</span>
       </div>
     </div>
@@ -1211,7 +1247,7 @@
       </div>
       <div class="stamina-box">
         <div class="stamina-meta">
-          <span>Stamina</span>
+          <span id="stamina-label">Stamina</span>
           <span>Shift</span>
         </div>
         <div class="stamina-track">
@@ -1220,6 +1256,7 @@
       </div>
     </div>
 
+    <div id="interact-prompt" role="status">Press F to deliver the lantern</div>
     <div id="toast-box" role="status"></div>
 
     <div id="delivery-banner" role="alert">
