@@ -1,4 +1,4 @@
-// Composed screenshot presets for ?shot=1..4 (gracefully ignoring ?seed=)
+// Composed screenshot presets for ?shot=1..7 (gracefully ignoring ?seed=)
 import { BRIDGE_SPEC } from './config.js';
 import { getTerrainHeight, getWalkableHeight } from './terrain.js';
 
@@ -16,7 +16,7 @@ export function parseQueryOptions() {
   // Accept seed parameter gracefully while keeping the island deterministic
   const seed = params.get('seed');
   const shotNum = rawShot ? parseInt(rawShot, 10) : null;
-  const shot = shotNum >= 1 && shotNum <= 4 ? shotNum : null;
+  const shot = shotNum >= 1 && shotNum <= 7 ? shotNum : null;
   return { shot, seed };
 }
 
@@ -127,6 +127,79 @@ export function applyShotPreset(shotNum, { player, horse, quests, hud, sky, setS
       camTarget: [-50, 14, 15],
     });
     hud.setWorldMapOpen(true);
+    return { freezeDust: false };
+  }
+
+  if (shotNum === 5) {
+    // Village square close-up: strolling NPC villagers, market stalls, lantern strings & clock tower
+    const sunDir = sky.setSunElevation(13.5);
+    setSunLightFromDir(sunDir, 13.5);
+    quests.setPresetState(0, 7);
+
+    const px = -101;
+    const pz = 55;
+    const py = getWalkableHeight(px, pz);
+    player.setPose({
+      x: px,
+      z: pz,
+      yaw: 2.5,
+      mounted: false,
+      speed: 0,
+      horseX: -118,
+      horseZ: 70,
+      horseYaw: 2.2,
+      camPos: [-109, py + 3.4, 60],
+      camTarget: [-87, py + 1.6, 38],
+    });
+    return { freezeDust: false };
+  }
+
+  if (shotNum === 6) {
+    // Finale: all five lanterns delivered, festival banner & fireworks over Lantern Village
+    const sunDir = sky.setSunElevation(9.0);
+    setSunLightFromDir(sunDir, 9.0);
+    quests.setPresetState(5, 27); // finished -> fireworks in quest update
+    hud.showBanner('Festival of Lanterns Lit!', 'All five valley beacons shine tonight', 60.0);
+
+    const px = -95;
+    const pz = 52;
+    const py = getWalkableHeight(px, pz);
+    player.setPose({
+      x: px,
+      z: pz,
+      yaw: 2.9,
+      mounted: false,
+      speed: 0,
+      horseX: -86,
+      horseZ: 58,
+      horseYaw: 2.6,
+      camPos: [-111, py + 4.6, 69],
+      camTarget: [-89, py + 7.5, 32],
+    });
+    return { freezeDust: false };
+  }
+
+  if (shotNum === 7) {
+    // Meadow Farm close-up: grazing sheep in foreground, barn & windmill behind
+    const sunDir = sky.setSunElevation(14.5);
+    setSunLightFromDir(sunDir, 14.5);
+    quests.setPresetState(1, 12); // Leg 2: Farm -> Windmill
+
+    const px = 80;
+    const pz = 84;
+    const py = getWalkableHeight(px, pz);
+    player.setPose({
+      x: px,
+      z: pz,
+      yaw: 0.6,
+      mounted: false,
+      speed: 0,
+      horseX: 71,
+      horseZ: 88,
+      horseYaw: 0.9,
+      camPos: [68, py + 5.5, 98],
+      camTarget: [102, py + 2, 62],
+    });
     return { freezeDust: false };
   }
 
