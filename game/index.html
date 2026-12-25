@@ -34,7 +34,7 @@
         <div><strong>WASD</strong> — Move / Steer</div>
         <div><strong>Mouse Drag / Q·E</strong> — Orbit Camera</div>
         <div><strong>Shift / Space</strong> — Sprint / Jump</div>
-        <div><strong>F</strong> — Deliver / Talk / Mount Horse</div>
+        <div><strong>F</strong> — Deliver / Shrine / Race / Talk / Horse</div>
         <div><strong>M</strong> — Parchment World Map</div>
         <div><strong>N</strong> — Mute / Unmute Audio</div>
         <div><strong>P / R</strong> — Pause / Restart (clears save)</div>
@@ -67,6 +67,14 @@
       <div id="compass-track"></div>
     </div>
 
+    <div id="race-hud" aria-label="Horse Race Timer">
+      <span id="race-gate">Gate 1/8</span>
+      <span class="race-sep">·</span>
+      <span id="race-time">0.0s</span>
+      <span class="race-sep">·</span>
+      <span id="race-dir">Next 68m ↑</span>
+    </div>
+
     <div id="minimap-wrap" aria-label="Minimap">
       <canvas id="minimap-canvas" width="240" height="240"></canvas>
       <span class="minimap-north">N</span>
@@ -82,6 +90,11 @@
     </div>
 
     <div id="bottom-right">
+      <div id="time-pill" aria-label="Time of Day">
+        <span id="time-icon" class="time-icon dusk" aria-hidden="true"></span>
+        <span id="time-phase">Dusk</span>
+        <span id="time-clock">18:30</span>
+      </div>
       <div id="firefly-pill">
         <span class="firefly-orb"></span>
         <span class="firefly-label">Fireflies</span>
