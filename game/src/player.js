@@ -4,7 +4,7 @@ import { BOUND_RADIUS, WATER_LEVEL } from './config.js';
 import { clamp, lerp } from './random.js';
 import { getTerrainHeight, getWalkableHeight } from './terrain.js';
 
-export function createPlayerController({ courier, horse, domElement, onToast, audio }) {
+export function createPlayerController({ courier, horse, domElement, onToast, onInteract, audio }) {
   const startX = -95;
   const startZ = 56;
   const startY = getWalkableHeight(startX, startZ);
@@ -25,6 +25,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     squash: 1,
     squashVel: 0,
     stamina: 1,
+    infiniteStamina: false,
     sprinting: false,
     mounted: false,
     speed: 0,
@@ -80,6 +81,13 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
   let touchMoveX = 0;
   let touchMoveY = 0;
   const MOUNT_RADIUS = 7.5;
+
+  function setInfiniteStamina(enabled) {
+    state.infiniteStamina = !!enabled;
+    if (state.infiniteStamina) {
+      state.stamina = 1;
+    }
+  }
 
   function setInputEnabled(enabled) {
     inputEnabled = enabled;
@@ -181,7 +189,8 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     }
     if (!e.repeat) {
       if (code === 'KeyF' || keyLower === 'f') {
-        tryToggleMount();
+        if (onInteract) onInteract();
+        else tryToggleMount();
         return;
       }
       if (code === 'Space') {
@@ -323,9 +332,12 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
       wishZ /= wishLen;
     }
 
-    // Stamina & sprint speed
+    // Stamina & sprint speed (infinite stamina unlocked upon gathering all 40 fireflies)
     const wantsSprint = inputEnabled && (keys.has('ShiftLeft') || keys.has('ShiftRight') || touchSprint) && hasInput;
-    if (wantsSprint && state.stamina > 0.04) {
+    if (state.infiniteStamina) {
+      state.stamina = 1;
+      state.sprinting = wantsSprint;
+    } else if (wantsSprint && state.stamina > 0.04) {
       state.sprinting = true;
       state.stamina = Math.max(0, state.stamina - dt * (state.mounted ? 0.15 : 0.23));
     } else {
@@ -653,5 +665,5 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     syncCharacterTransforms(0.016, 1.2, false);
   }
 
-  return { state, setInputEnabled, setTouchMove, tryJump, update, setPose, tryToggleMount };
+  return { state, setInputEnabled, setInfiniteStamina, setTouchMove, tryJump, update, setPose, tryToggleMount };
 }

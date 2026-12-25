@@ -20,9 +20,13 @@ export function parseQueryOptions() {
   return { shot, seed };
 }
 
-export function applyShotPreset(shotNum, { player, horse, quests, hud, sky, setSunLightFromDir, landmarks }) {
+export function applyShotPreset(
+  shotNum,
+  { player, horse, quests, hud, sky, setSunLightFromDir, setNightAtmosphere, landmarks }
+) {
   hud.hideTitleOverlay();
   player.setInputEnabled(false);
+  setNightAtmosphere?.(false);
 
   if (shotNum === 1) {
     // Cover vista: hillside road above Lantern Village looking across valley toward village, bridge, lighthouse & beacon
@@ -55,29 +59,30 @@ export function applyShotPreset(shotNum, { player, horse, quests, hud, sky, setS
   }
 
   if (shotNum === 2) {
-    // Riding horse at gallop along Northeast Coast Road toward Lighthouse: full horse & rider in lower center, full lighthouse roof in frame, sea left, pines right
+    // Riding horse at gallop along Northeast Coast Road toward Lighthouse: low 3/4 rear-side hero framing, extended stride, hoof dust, sparkling sunset sea & coastal surf left, clear of trees
     const sunDir = sky.setSunElevation(14.0);
     setSunLightFromDir(sunDir, 14.0);
     quests.setPresetState(3, 19); // Leg 4: Shrine -> Lighthouse
 
-    const px = 184;
-    const pz = -154;
+    const px = 194.8;
+    const pz = -147.2;
     const py = getWalkableHeight(px, pz);
-    const camX = 165;
-    const camZ = -164;
-    const camY = Math.max(py + 4.2, getTerrainHeight(camX, camZ) + 2.2);
+    const camX = 188.5;
+    const camZ = -158.6;
+    const camY = Math.max(py + 2.0, getTerrainHeight(camX, camZ) + 1.6);
 
     player.setPose({
       x: px,
       z: pz,
-      yaw: 1.02, // Facing ESE directly along coast road toward Lighthouse (255, -110)
+      yaw: 1.02, // Facing ESE along coast road toward Lighthouse (255, -110)
       mounted: true,
-      speed: 26,
+      speed: 28,
       camPos: [camX, camY, camZ],
-      camTarget: [250, 18.5, -126],
+      camTarget: [216, 18.0, -142],
     });
-    // Advance gallop animation to a dynamic extended stride and seed warm hoof dust puffs
-    horse.updateAnimation(0.18, 2.4, { speed: 26, maxSpeed: 28, turnRate: 0.35, freezeDust: true });
+    // Lock gallop animation to peak extended airborne stride and seed warm hoof dust puffs
+    horse.setGallopPhase(4.45);
+    horse.updateAnimation(0.016, 2.4, { speed: 28, maxSpeed: 29, turnRate: 0.25, freezeDust: true });
     horse.seedGallopDustTrail();
     landmarks.beamRig.rotation.y = -2.45;
     return { freezeDust: true };
@@ -155,27 +160,26 @@ export function applyShotPreset(shotNum, { player, horse, quests, hud, sky, setS
   }
 
   if (shotNum === 6) {
-    // Finale: all five lanterns delivered, festival banner, fireworks & lively humanoid villagers in Lantern Village square
-    const sunDir = sky.setSunElevation(9.0);
-    setSunLightFromDir(sunDir, 9.0);
+    // Finale Night: all five lanterns delivered, indigo night sky with moon, stars & vivid fireworks, low close square framing with courier & 4+ villagers facing the glowing monument
+    setNightAtmosphere(true);
     quests.setPresetState(5, 27); // finished -> fireworks in quest update
     quests.seedFestivalFireworks();
     hud.showBanner('Festival of Lanterns Lit!', 'All five valley beacons shine tonight', 60.0);
 
-    const px = -93.2;
-    const pz = 49.8;
+    const px = -97.2;
+    const pz = 49.0;
     const py = getWalkableHeight(px, pz);
     player.setPose({
       x: px,
       z: pz,
-      yaw: 1.95,
+      yaw: 2.65, // Facing NNE toward central Lantern Monument & festival fireworks
       mounted: false,
       speed: 0,
-      horseX: -87.4,
-      horseZ: 54.8,
-      horseYaw: -1.05,
-      camPos: [-108.2, py + 4.1, 63.8],
-      camTarget: [-89.2, py + 5.9, 35.5],
+      horseX: -82.0,
+      horseZ: 45.2,
+      horseYaw: -1.65, // Waiting cleanly at far right square edge, clear of stalls
+      camPos: [-102.6, py + 2.7, 61.6],
+      camTarget: [-91.5, py + 6.9, 28.0],
     });
     return { freezeDust: false };
   }

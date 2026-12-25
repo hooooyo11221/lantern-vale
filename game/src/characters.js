@@ -410,6 +410,30 @@ export function createCourierModel() {
   lanternLight.position.set(0, -0.38, 0);
   lanternPivot.add(lanternLight);
 
+  let goldenLantern = false;
+  function setGoldenLantern(enabled) {
+    goldenLantern = !!enabled;
+    if (goldenLantern) {
+      matLantern.color.setHex(0xfff9c4);
+      matLantern.emissive.setHex(0xffd700);
+      matLantern.emissiveIntensity = 3.2;
+      lanternHalo.material.color.setHex(0xffe45e);
+      lanternHalo.material.opacity = 0.78;
+      lanternLight.color.setHex(0xffd447);
+      lanternLight.intensity = 3.8;
+      lanternLight.distance = 18;
+    } else {
+      matLantern.color.setHex(0xfff1be);
+      matLantern.emissive.setHex(PALETTE.lanternGlow);
+      matLantern.emissiveIntensity = 1.6;
+      lanternHalo.material.color.setHex(0xffcc62);
+      lanternHalo.material.opacity = 0.42;
+      lanternLight.color.setHex(0xffbe55);
+      lanternLight.intensity = 2.1;
+      lanternLight.distance = 12;
+    }
+  }
+
   let walkPhase = 0;
 
   function updateAnimation(dt, time, state) {
@@ -489,11 +513,12 @@ export function createCourierModel() {
     // Hanging backpack lantern gentle pendulum swing & warm glow pulse
     lanternPivot.rotation.x = -0.18 * speedNorm + Math.sin(time * 4.5) * (0.08 + speedNorm * 0.16);
     lanternPivot.rotation.z = Math.cos(time * 3.8) * (0.06 + speedNorm * 0.12) - turnRate * 0.14;
-    const haloScale = 0.92 + Math.sin(time * 5.0) * 0.08;
+    const baseHalo = goldenLantern ? 1.55 : 0.92;
+    const haloScale = baseHalo + Math.sin(time * 5.0) * (goldenLantern ? 0.16 : 0.08);
     lanternHalo.scale.set(haloScale, haloScale, 1);
   }
 
-  return { root, bodyRoot, lanternLight, updateAnimation };
+  return { root, bodyRoot, lanternLight, setGoldenLantern, updateAnimation };
 }
 
 // Eight distinct Lantern Vale villager personas with clear 4-color layering (tunic / pants / apron-layer / hat)
@@ -1478,36 +1503,109 @@ export function createHorseModel(scene) {
     p.mesh.scale.setScalar(0.55 + Math.random() * 0.45);
   }
 
+  // Golden firefly completion aura (soft radial halo + 8 orbiting golden sparkles; unlocked at 40/40 fireflies)
+  const goldenAuraGroup = new THREE.Group();
+  goldenAuraGroup.visible = false;
+  const horseGlowTex = createGlowTexture('rgba(255, 248, 200, 0.95)', 'rgba(255, 208, 72, 0.44)');
+  const goldenHaloSprite = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: horseGlowTex,
+      color: 0xffdc64,
+      transparent: true,
+      opacity: 0.42,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+  goldenHaloSprite.position.set(0, 1.95, 0.05);
+  goldenHaloSprite.scale.set(4.4, 3.6, 1);
+  goldenAuraGroup.add(goldenHaloSprite);
+
+  const goldenMotes = [];
+  const moteGeo = new THREE.OctahedronGeometry(0.11, 0);
+  const moteMat = new THREE.MeshBasicMaterial({
+    color: 0xffe97d,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  for (let i = 0; i < 8; i++) {
+    const mote = new THREE.Mesh(moteGeo, moteMat);
+    goldenAuraGroup.add(mote);
+    goldenMotes.push({
+      mesh: mote,
+      angle: (i / 8) * Math.PI * 2,
+      rx: 1.05 + (i % 3) * 0.22,
+      rz: 1.65 + (i % 2) * 0.35,
+      baseY: 1.45 + (i % 4) * 0.32,
+      speed: 1.45 + (i % 3) * 0.35,
+    });
+  }
+  bodyPivot.add(goldenAuraGroup);
+
+  let goldenAuraEnabled = false;
+  function setGoldenAura(enabled) {
+    goldenAuraEnabled = !!enabled;
+    goldenAuraGroup.visible = goldenAuraEnabled;
+    if (goldenAuraEnabled) {
+      matCoat.emissive.setHex(0xffb428);
+      matCoat.emissiveIntensity = 0.34;
+      matCoatLight.emissive.setHex(0xffc948);
+      matCoatLight.emissiveIntensity = 0.38;
+      matGoldTrim.emissive.setHex(0xffd44c);
+      matGoldTrim.emissiveIntensity = 0.92;
+    } else {
+      matCoat.emissive.setHex(0x000000);
+      matCoat.emissiveIntensity = 0;
+      matCoatLight.emissive.setHex(0x000000);
+      matCoatLight.emissiveIntensity = 0;
+      matGoldTrim.emissive.setHex(0x000000);
+      matGoldTrim.emissiveIntensity = 0;
+    }
+  }
+
   // Deterministic dust bursts for composed gallop screenshots (Shot 2)
   function seedGallopDustTrail() {
     const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(root.quaternion);
     const back = forward.clone().negate();
-    for (let i = 0; i < 12; i++) {
+    const right = new THREE.Vector3(-forward.z, 0, forward.x);
+    for (let i = 0; i < 16; i++) {
       const p = dustPool[i];
-      const frac = i / 12;
-      p.life = (1 - frac * 0.72) * p.maxLife;
+      const frac = i / 15;
+      p.life = (1 - frac * 0.65) * p.maxLife;
       p.mesh.visible = true;
-      const sideOff = (i % 2 === 0 ? 0.55 : -0.55) * (0.6 + frac);
-      const right = new THREE.Vector3(-forward.z, 0, forward.x);
+      const sideOff = (i % 2 === 0 ? 0.58 : -0.58) * (0.55 + frac * 1.05);
       p.mesh.position.copy(root.position)
-        .addScaledVector(back, 1.5 + frac * 11.5)
+        .addScaledVector(back, 1.3 + frac * 9.5)
         .addScaledVector(right, sideOff);
-      p.mesh.position.y += 0.45 + frac * 1.8;
+      p.mesh.position.y += 0.38 + frac * 1.45 + (i % 3) * 0.14;
       p.vel.set(back.x * 1.2, 0.8, back.z * 1.2);
-      const sc = 0.75 + frac * 1.35;
+      const sc = 0.78 + frac * 1.25;
       p.mesh.scale.setScalar(sc);
-      p.mesh.material.opacity = (1 - frac * 0.75) * 0.58;
+      p.mesh.material.opacity = (1 - frac * 0.68) * 0.68;
     }
   }
 
   let gallopPhase = 0;
+  let lockedGallopPhase = null;
+
+  function setGallopPhase(phase) {
+    gallopPhase = phase;
+    lockedGallopPhase = phase;
+  }
 
   function updateAnimation(dt, time, state) {
     const { speed = 0, maxSpeed = 24, turnRate = 0, freezeDust = false } = state;
     const speedNorm = Math.min(1.4, speed / Math.max(1, maxSpeed));
 
     if (speed > 0.6) {
-      gallopPhase += dt * (6.0 + speedNorm * 8.5);
+      if (freezeDust && lockedGallopPhase !== null) {
+        // Hold composed extended mid-air gallop stride reliably across any screenshot frame cadence
+        gallopPhase = lockedGallopPhase;
+      } else {
+        gallopPhase += dt * (6.0 + speedNorm * 8.5);
+      }
       // Four-beat gallop phase offsets for dynamic stride
       const setLeg = (leg, phaseOff) => {
         const ph = gallopPhase + phaseOff;
@@ -1559,6 +1657,22 @@ export function createHorseModel(scene) {
       ears[1].rotation.x = Math.pow(Math.max(0, Math.sin(time * 0.9 + 1.8)), 12) * 0.24;
     }
 
+    // Animate golden firefly aura sparkles when unlocked
+    if (goldenAuraEnabled) {
+      const hs = 4.2 + Math.sin(time * 3.4) * 0.35;
+      goldenHaloSprite.scale.set(hs, hs * 0.82, 1);
+      for (let i = 0; i < goldenMotes.length; i++) {
+        const gm = goldenMotes[i];
+        const a = gm.angle + time * gm.speed;
+        gm.mesh.position.set(
+          Math.cos(a) * gm.rx,
+          gm.baseY + Math.sin(time * 2.6 + gm.angle) * 0.28,
+          Math.sin(a) * gm.rz
+        );
+        gm.mesh.rotation.y = time * 3.0 + gm.angle;
+      }
+    }
+
     // Update world-space dust puffs
     if (!freezeDust) {
       for (let i = 0; i < dustPool.length; i++) {
@@ -1578,5 +1692,13 @@ export function createHorseModel(scene) {
     }
   }
 
-  return { root, bodyPivot, riderAnchor, updateAnimation, seedGallopDustTrail };
+  return {
+    root,
+    bodyPivot,
+    riderAnchor,
+    setGallopPhase,
+    setGoldenAura,
+    updateAnimation,
+    seedGallopDustTrail,
+  };
 }

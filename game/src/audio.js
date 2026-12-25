@@ -259,6 +259,12 @@ export function createAudioEngine() {
     playPluckAt(mounting ? 440.0 : 246.94, 0.065, 0.5, 0.09);
   }
 
+  function playNpcGreet() {
+    if (!ctx || muted || ctx.state !== 'running') return;
+    playPluckAt(440.0, 0.09, 0.45, 0.0);
+    playPluckAt(587.33, 0.085, 0.55, 0.08);
+  }
+
   // Sparkling, mellow D-major firefly pickup chime (scheduled sample-accurately)
   function playPickup() {
     if (!ctx || muted || ctx.state !== 'running') return;
@@ -337,6 +343,7 @@ export function createAudioEngine() {
     playStep,
     playJump,
     playMount,
+    playNpcGreet,
     playPickup,
     playViewpointChime,
     playDeliveryChime,

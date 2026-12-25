@@ -255,18 +255,21 @@ function createDeliveredLanternMarkers(glowTex) {
   return markers;
 }
 
-export function createQuestSystem({ scene, hud, audio }) {
+export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFireflyReward }) {
   const rng = createRng(99301);
   const wd = buildWorldData();
   const group = new THREE.Group();
   group.name = 'questSystem';
 
   const glowTex = createGlowTexture();
+  const DELIVERY_RADIUS = 11.0;
 
   const state = {
     questIndex: 0,
     completedCount: 0,
     finished: false,
+    inDeliveryRange: false,
+    fireflyRewardGranted: false,
     elapsedTime: 0,
     firefliesCollected: 0,
     totalFireflies: 40,
@@ -353,8 +356,8 @@ export function createQuestSystem({ scene, hud, audio }) {
 
   // ---- 3. Sparkle / Lantern Burst Particle Pool (Deliveries, Pickups & Fireworks) ----
   const burstParticles = [];
-  const pGeo = new THREE.OctahedronGeometry(0.42, 0);
-  for (let i = 0; i < 180; i++) {
+  const pGeo = new THREE.OctahedronGeometry(0.46, 0);
+  for (let i = 0; i < 240; i++) {
     const m = new THREE.Mesh(
       pGeo,
       new THREE.MeshBasicMaterial({
@@ -376,6 +379,38 @@ export function createQuestSystem({ scene, hud, audio }) {
     });
   }
   let burstCursor = 0;
+
+  // Radiant starburst bloom sprites for vivid night-sky festival fireworks
+  const fireworkFlashPool = [];
+  for (let i = 0; i < 12; i++) {
+    const sp = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: glowTex,
+        color: 0xffdf78,
+        transparent: true,
+        opacity: 0,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    sp.visible = false;
+    group.add(sp);
+    fireworkFlashPool.push({ sprite: sp, life: 0, maxLife: 1.4, baseScale: 10 });
+  }
+  let flashCursor = 0;
+
+  function spawnFireworkFlash(origin, colorHex, scale = 12, life = 1.6, opacity = 0.85) {
+    const f = fireworkFlashPool[flashCursor];
+    flashCursor = (flashCursor + 1) % fireworkFlashPool.length;
+    f.sprite.visible = true;
+    f.sprite.position.copy(origin);
+    f.sprite.material.color.setHex(colorHex);
+    f.sprite.material.opacity = opacity;
+    f.baseScale = scale;
+    f.sprite.scale.set(scale, scale, 1);
+    f.life = life;
+    f.maxLife = life;
+  }
 
   function spawnSparkleBurst(origin, count, colorHex, speed = 10, gravity = -7, maxLife = 1.4, size = 1.0) {
     for (let i = 0; i < count; i++) {
@@ -441,40 +476,99 @@ export function createQuestSystem({ scene, hud, audio }) {
     }
   }
 
+  function grantFireflyReward(playerPos) {
+    if (state.fireflyRewardGranted) return;
+    state.fireflyRewardGranted = true;
+    onFireflyReward?.();
+    if (playerPos) {
+      const origin = new THREE.Vector3(playerPos.x, playerPos.y + 2.0, playerPos.z);
+      spawnSparkleBurst(origin, 42, 0xffe066, 12.0, -3.5, 1.8, 1.3);
+      spawnSparkleBurst(origin, 18, 0xfff6c2, 6.5, 1.8, 2.2, 0.95);
+    }
+    audio?.playDeliveryChime(true);
+    hud?.showBanner(
+      'All 40 Fireflies Gathered!',
+      'Reward Unlocked: Golden Lantern, Radiant Steed & Infinite Stamina!',
+      6.0
+    );
+  }
+
+  function tryDeliver(playerPos) {
+    if (state.finished || !playerPos || !beacon.beaconGroup.visible) return false;
+    const dist = Math.hypot(playerPos.x - state.destination.x, playerPos.z - state.destination.z);
+    if (dist >= DELIVERY_RADIUS) return false;
+
+    const deliveredQuest = QUESTS[state.questIndex];
+    state.completedCount = state.questIndex + 1;
+    state.inDeliveryRange = false;
+    const burstPos = new THREE.Vector3(state.destination.x, state.destination.y + 2.5, state.destination.z);
+    spawnSparkleBurst(burstPos, 38, 0xffd564, 13.5, -4.5, 1.8, 1.35);
+    // Buoyant warm amber lantern embers rising into the dusk air
+    spawnSparkleBurst(burstPos, 16, 0xfff2b0, 6.0, 1.8, 2.2, 0.9);
+    audio?.playDeliveryChime(state.completedCount === QUESTS.length);
+
+    if (state.completedCount >= QUESTS.length) {
+      activateQuest(QUESTS.length);
+      onFestivalComplete?.();
+      seedFestivalFireworks();
+      hud?.showBanner('Festival of Lanterns Lit!', 'All five valley beacons shine tonight', 5.4);
+      hud?.showFinale({
+        elapsedTime: state.elapsedTime,
+        fireflies: state.firefliesCollected,
+        totalFireflies: state.totalFireflies,
+        viewpoints: state.discoveredViewpoints.size,
+        totalViewpoints: VIEWPOINTS.length,
+      });
+    } else {
+      const nextQuest = QUESTS[state.questIndex + 1];
+      const nextLm = LANDMARK_BY_ID[nextQuest.toId];
+      hud?.showBanner(
+        `${deliveredQuest.title} Delivered! (${state.completedCount}/${QUESTS.length})`,
+        `${deliveredQuest.deliveredNote} · Next: ${nextLm.name}`,
+        4.2
+      );
+      activateQuest(state.questIndex + 1);
+    }
+    return true;
+  }
+
   function seedFestivalFireworks() {
-    // Deterministic decorative starbursts in the open sunset sky over Lantern Village for composed Shot 6
+    // Vivid radial starbursts positioned in the open night sky windows over Lantern Village for Shot 6 & finale
     const vLm = LANDMARK_BY_ID.village;
     const bursts = [
-      { ox: 34, oy: 31, oz: -20, color: 0xffd25a, radius: 5.6, count: 26 },
-      { ox: 25, oy: 24, oz: -28, color: 0xff7052, radius: 4.5, count: 22 },
-      { ox: 15, oy: 26, oz: -35, color: 0x7be0d6, radius: 4.0, count: 18 },
+      { ox: 22, oy: 31, oz: -26, color: 0xffd85a, coreColor: 0xfff5c0, radius: 6.4, count: 36, flash: 16.0 },
+      { ox: 30, oy: 26, oz: -22, color: 0xff7456, coreColor: 0xffcf9e, radius: 5.2, count: 30, flash: 13.5 },
+      { ox: -14, oy: 33, oz: -28, color: 0x6ef0e2, coreColor: 0xd6fffb, radius: 5.6, count: 32, flash: 14.0 },
+      { ox: 11, oy: 27, oz: -32, color: 0xff9cd4, coreColor: 0xffe4f5, radius: 4.8, count: 28, flash: 12.5 },
     ];
     for (let b = 0; b < bursts.length; b++) {
       const cfg = bursts[b];
       const cx = vLm.x + cfg.ox;
       const cy = cfg.oy;
       const cz = vLm.z + cfg.oz;
+      spawnFireworkFlash(new THREE.Vector3(cx, cy, cz), cfg.color, cfg.flash, 1.9, 0.85);
       for (let i = 0; i < cfg.count; i++) {
         const p = burstParticles[burstCursor];
         burstCursor = (burstCursor + 1) % burstParticles.length;
-        const theta = (i / cfg.count) * Math.PI * 2 + b * 0.4;
-        const phi = ((i * 7) % cfg.count) / cfg.count * Math.PI;
-        const r = cfg.radius * (0.38 + ((i * 13) % 10) / 14);
+        const ring = i < Math.floor(cfg.count * 0.45) ? 0.52 : 1.0;
+        const theta = (i / cfg.count) * Math.PI * 2 + b * 0.45;
+        const phi = ((i * 7 + 3) % cfg.count) / cfg.count * Math.PI;
+        const r = cfg.radius * ring * (0.72 + ((i * 11) % 7) / 22);
         const dx = Math.sin(phi) * Math.cos(theta);
         const dy = Math.cos(phi);
         const dz = Math.sin(phi) * Math.sin(theta);
         p.mesh.visible = true;
         p.mesh.position.set(cx + dx * r, cy + dy * r, cz + dz * r);
-        p.mesh.material.color.setHex(cfg.color);
-        p.mesh.material.opacity = 0.94;
-        p.mesh.scale.setScalar(0.72 + (i % 3) * 0.16);
-        p.vel.set(dx * 4.2, dy * 3.8 + 1.0, dz * 4.2);
-        p.gravity = -3.8;
-        p.life = 1.65;
-        p.maxLife = 1.85;
+        p.mesh.material.color.setHex(ring < 0.7 ? cfg.coreColor : cfg.color);
+        p.mesh.material.opacity = 0.98;
+        p.mesh.scale.setScalar((ring < 0.7 ? 1.15 : 0.95) + (i % 3) * 0.22);
+        p.vel.set(dx * 3.2, dy * 2.8 + 0.6, dz * 3.2);
+        p.gravity = -2.4;
+        p.life = 1.85;
+        p.maxLife = 1.95;
       }
     }
-    fireworkTimer = 0.95;
+    fireworkTimer = 1.15;
   }
 
   function update(dt, time, playerPos, gameplayActive = true) {
@@ -495,40 +589,15 @@ export function createQuestSystem({ scene, hud, audio }) {
       const hs = 4.5 + Math.sin(time * 3.2) * 0.45;
       beacon.beaconHalo.scale.set(hs, hs, 1);
 
-      // Check delivery arrival
+      // Track delivery proximity (player presses F to deliver the lantern)
       if (gameplayActive && playerPos) {
         const dist = Math.hypot(playerPos.x - state.destination.x, playerPos.z - state.destination.z);
-        if (dist < 7.8) {
-          const deliveredQuest = QUESTS[state.questIndex];
-          state.completedCount = state.questIndex + 1;
-          const burstPos = new THREE.Vector3(state.destination.x, state.destination.y + 2.5, state.destination.z);
-          spawnSparkleBurst(burstPos, 38, 0xffd564, 13.5, -4.5, 1.8, 1.35);
-          // Buoyant warm amber lantern embers rising into the dusk air
-          spawnSparkleBurst(burstPos, 16, 0xfff2b0, 6.0, 1.8, 2.2, 0.9);
-          audio?.playDeliveryChime(state.completedCount === QUESTS.length);
-
-          if (state.completedCount >= QUESTS.length) {
-            activateQuest(QUESTS.length);
-            hud?.showBanner('Festival of Lanterns Lit!', 'All five valley beacons shine tonight', 5.4);
-            hud?.showFinale({
-              elapsedTime: state.elapsedTime,
-              fireflies: state.firefliesCollected,
-              totalFireflies: state.totalFireflies,
-              viewpoints: state.discoveredViewpoints.size,
-              totalViewpoints: VIEWPOINTS.length,
-            });
-          } else {
-            const nextQuest = QUESTS[state.questIndex + 1];
-            const nextLm = LANDMARK_BY_ID[nextQuest.toId];
-            hud?.showBanner(
-              `${deliveredQuest.title} Delivered! (${state.completedCount}/${QUESTS.length})`,
-              `${deliveredQuest.deliveredNote} · Next: ${nextLm.name}`,
-              4.2
-            );
-            activateQuest(state.questIndex + 1);
-          }
-        }
+        state.inDeliveryRange = dist < DELIVERY_RADIUS;
+      } else {
+        state.inDeliveryRange = false;
       }
+    } else {
+      state.inDeliveryRange = false;
     }
 
     // Animate and collect glowing fireflies (with gentle magnetic pull near courier)
@@ -564,9 +633,8 @@ export function createQuestSystem({ scene, hud, audio }) {
             hud?.showToast('Firefly gathered! (1/40) — Follow golden glows along roads and shores', 3.6);
           } else if (n === 10 || n === 20 || n === 30) {
             hud?.showToast(`Golden Trail Milestone: ${n} / ${state.totalFireflies} fireflies gathered!`, 3.6);
-          } else if (n === state.totalFireflies) {
-            hud?.showToast('All 40 Valley Fireflies Gathered! Lantern Vale shimmers with light.', 4.8);
-            audio?.playDeliveryChime(false);
+          } else if (n >= state.totalFireflies) {
+            grantFireflyReward(playerPos);
           }
         }
       } else {
@@ -604,15 +672,32 @@ export function createQuestSystem({ scene, hud, audio }) {
     if (state.finished) {
       fireworkTimer -= dt;
       if (fireworkTimer <= 0) {
-        fireworkTimer = 0.75 + Math.random() * 0.75;
+        fireworkTimer = 0.72 + Math.random() * 0.7;
         const vLm = LANDMARK_BY_ID.village;
         const fx = vLm.x + (Math.random() - 0.5) * 65;
         const fz = vLm.z + (Math.random() - 0.5) * 65;
-        const fy = 42 + Math.random() * 26;
+        const fy = 36 + Math.random() * 24;
         const col = fireworkColors[Math.floor(Math.random() * fireworkColors.length)];
-        spawnSparkleBurst(new THREE.Vector3(fx, fy, fz), 28, col, 18, -6.5, 1.9, 1.5);
+        const burstOrigin = new THREE.Vector3(fx, fy, fz);
+        spawnFireworkFlash(burstOrigin, col, 13.5, 1.35, 0.78);
+        spawnSparkleBurst(burstOrigin, 32, col, 18, -6.0, 1.95, 1.55);
         audio?.playFirework();
       }
+    }
+
+    // Update firework core bloom sprites
+    for (let i = 0; i < fireworkFlashPool.length; i++) {
+      const f = fireworkFlashPool[i];
+      if (f.life <= 0) continue;
+      f.life -= dt;
+      if (f.life <= 0) {
+        f.sprite.visible = false;
+        continue;
+      }
+      const frac = f.life / f.maxLife;
+      const sc = f.baseScale * (0.75 + (1 - frac) * 0.55);
+      f.sprite.scale.set(sc, sc, 1);
+      f.sprite.material.opacity = Math.max(0, frac * 0.85);
     }
 
     // Update burst particles
@@ -633,5 +718,14 @@ export function createQuestSystem({ scene, hud, audio }) {
   }
 
   scene.add(group);
-  return { state, group, activateQuest, setPresetState, seedFestivalFireworks, update };
+  return {
+    state,
+    group,
+    activateQuest,
+    tryDeliver,
+    grantFireflyReward,
+    setPresetState,
+    seedFestivalFireworks,
+    update,
+  };
 }

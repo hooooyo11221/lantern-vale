@@ -6,6 +6,18 @@ import { getBridgeDeckHeight, getTerrainHeight } from './terrain.js';
 import { createGlowTexture } from './nature.js';
 import { animateVillager, createVillagerModel } from './characters.js';
 
+// One-line villager dialogue lines for Lantern Village square (praising the lantern + hinting at scenic viewpoints)
+export const VILLAGER_DIALOGUE_LINES = {
+  stallkeeper: {
+    speaker: 'Lantern Keeper Mara',
+    line: 'Your lantern glows so warmly! Climb to Suncrest Overlook west of the square for the finest valley view.',
+  },
+  baker: {
+    speaker: 'Baker Thomas',
+    line: 'What a radiant festival lantern! Whispering Falls to the north and Harbour Pier to the south are well worth exploring.',
+  },
+};
+
 function createStandardMaterial(color, opts = {}) {
   return new THREE.MeshStandardMaterial({
     color,
@@ -100,6 +112,7 @@ export function createLandmarks(scene) {
     parent.add(winGroup);
   }
 
+  const lanternGlowSprites = [];
   function addLanternGlow(parent, x, y, z, scale = 1.7, opacity = 0.34) {
     const sp = new THREE.Sprite(
       new THREE.SpriteMaterial({
@@ -114,6 +127,7 @@ export function createLandmarks(scene) {
     sp.position.set(x, y, z);
     sp.scale.set(scale, scale, 1);
     parent.add(sp);
+    lanternGlowSprites.push({ sp, baseScale: scale, baseOpacity: opacity });
     return sp;
   }
 
@@ -402,6 +416,11 @@ export function createLandmarks(scene) {
   monument.add(monFinial);
   addLanternGlow(monument, 0, 3.38, 0, 2.6, 0.38);
 
+  // Warm festival square PointLight centered on the Lantern Monument (activated during night festival finale)
+  const villageFestivalLight = new THREE.PointLight(0xffb952, 0, 48, 1.35);
+  villageFestivalLight.position.set(0, 4.6, 0);
+  monument.add(villageFestivalLight);
+
   // Four low flower planters hugging the square pedestal
   for (let p = 0; p < 4; p++) {
     const a = (p * Math.PI) / 2 + Math.PI * 0.25;
@@ -482,17 +501,17 @@ export function createLandmarks(scene) {
     villageGroup.add(st);
   }
 
-  // Hanging festival lantern strings with slender support poles, catenary ropes & capped lanterns
+  // Hanging festival lantern strings with slender support poles, elevated catenary ropes & capped lanterns
   const festStrings = [
-    [[vx - 12, vy + 5.7, vz - 9], [vx + 12, vy + 5.7, vz - 9]],
-    [[vx - 13, vy + 5.5, vz + 10], [vx + 13, vy + 5.5, vz + 10]],
+    [[vx - 12, vy + 7.4, vz - 9], [vx + 12, vy + 7.4, vz - 9]],
+    [[vx - 13, vy + 7.3, vz + 10], [vx + 13, vy + 7.3, vz + 10]],
   ];
   for (const [p1, p2] of festStrings) {
     // End timber support poles grounding each string visually
     for (const anchor of [p1, p2]) {
       const ay = getTerrainHeight(anchor[0], anchor[2]);
       const poleH = Math.max(2, anchor[1] - ay + 0.3);
-      const fPole = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.12, poleH, 5), matTimber);
+      const fPole = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, poleH, 5), matTimber);
       fPole.position.set(anchor[0], ay + poleH * 0.5, anchor[2]);
       villageGroup.add(fPole);
     }
@@ -502,7 +521,7 @@ export function createLandmarks(scene) {
       const t = k / 6;
       const lx = p1[0] + (p2[0] - p1[0]) * t;
       const lz = p1[2] + (p2[2] - p1[2]) * t;
-      const sag = Math.sin(t * Math.PI) * 1.15;
+      const sag = Math.sin(t * Math.PI) * 0.75;
       const ly = p1[1] - sag;
       stringPts.push(new THREE.Vector3(lx, ly, lz));
 
@@ -516,15 +535,15 @@ export function createLandmarks(scene) {
         const base = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.12, 0.1, 5), matIron);
         base.position.set(lx, ly - 0.56, lz);
         villageGroup.add(base);
-        addLanternGlow(villageGroup, lx, ly - 0.24, lz, 1.35, 0.34);
+        addLanternGlow(villageGroup, lx, ly - 0.24, lz, 1.45, 0.36);
       }
     }
-    // Thin catenary cord segments connecting the strung lanterns
+    // Slender warm timber-toned catenary cord segments connecting the strung lanterns
     for (let k = 0; k < stringPts.length - 1; k++) {
       const a = stringPts[k];
       const b = stringPts[k + 1];
       const dist = a.distanceTo(b);
-      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, dist, 4), matIron);
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, dist, 4), matTimber);
       cord.position.copy(a).add(b).multiplyScalar(0.5);
       cord.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
       villageGroup.add(cord);
@@ -1263,12 +1282,26 @@ export function createLandmarks(scene) {
   // Preserve RNG stream offset before sheep/deer so farm pasture composition stays identical
   for (let i = 0; i < 48; i++) rng();
 
-  const npcs = villagerPlans.map((plan) => {
+  // Festival finale gathering spots around the glowing central Lantern Monument (facing monument & fireworks)
+  const festivalSpots = [
+    { x: -100.6, z: 48.2 }, // 0: stallkeeper (left-foreground)
+    { x: -92.8, z: 48.8 },  // 1: lanternBearer with glowing hand lantern (right-foreground)
+    { x: -90.0, z: 46.2 },  // 2: elder with shawl & staff (right-midground)
+    { x: -98.8, z: 44.2 },  // 3: weaver with kerchief & flower basket (left-midground)
+    { x: -87.4, z: 48.0 },  // 4: baker (far-right edge)
+  ];
+  let festivalGatherMode = false;
+
+  const npcs = villagerPlans.map((plan, idx) => {
     const model = createVillagerModel(plan.preset, glowTex);
     model.walkPhase = plan.phase;
     group.add(model.root);
+    const dialogue = VILLAGER_DIALOGUE_LINES[model.role] || null;
     return {
       model,
+      role: model.role,
+      dialogue,
+      festivalSpot: festivalSpots[idx] || null,
       mode: plan.mode,
       cx: plan.cx,
       cz: plan.cz,
@@ -1279,6 +1312,43 @@ export function createLandmarks(scene) {
       phase: plan.phase,
     };
   });
+
+  function findNearestTalkableNpc(playerPos, maxDist = 5.5) {
+    if (!playerPos) return null;
+    let best = null;
+    for (let i = 0; i < npcs.length; i++) {
+      const n = npcs[i];
+      if (!n.dialogue) continue;
+      const pos = n.model.root.position;
+      const dist = Math.hypot(playerPos.x - pos.x, playerPos.z - pos.z);
+      if (dist <= maxDist && (!best || dist < best.dist)) {
+        best = {
+          id: n.role,
+          speaker: n.dialogue.speaker,
+          line: n.dialogue.line,
+          dist,
+        };
+      }
+    }
+    return best;
+  }
+
+  function setNightMode(enabled) {
+    const isNight = !!enabled;
+    villageFestivalLight.intensity = isNight ? 4.4 : 0;
+    matWindowGlow.emissiveIntensity = isNight ? 2.4 : 1.55;
+    matLanternBulb.emissiveIntensity = isNight ? 2.5 : 1.55;
+    for (let i = 0; i < lanternGlowSprites.length; i++) {
+      const item = lanternGlowSprites[i];
+      item.sp.material.opacity = isNight ? Math.min(0.68, item.baseOpacity * 1.75) : item.baseOpacity;
+      const s = isNight ? item.baseScale * 1.32 : item.baseScale;
+      item.sp.scale.set(s, s, 1);
+    }
+  }
+
+  function setFestivalGatherMode(enabled) {
+    festivalGatherMode = !!enabled;
+  }
 
   // Grazing sheep around Meadow Farm & village meadow (with ears, fluffy tail & warm eye highlights)
   const animals = [];
@@ -1438,7 +1508,21 @@ export function createLandmarks(scene) {
     // Strolling & stall-tending villagers with articulated walk cycles and natural player-glance idle motion
     for (let i = 0; i < npcs.length; i++) {
       const n = npcs[i];
-      if (n.mode === 'walk' && n.radius > 0) {
+      if (festivalGatherMode && n.festivalSpot) {
+        const fxSpot = n.festivalSpot.x;
+        const fzSpot = n.festivalSpot.z;
+        const fySpot = getTerrainHeight(fxSpot, fzSpot);
+        n.model.root.position.set(fxSpot, fySpot, fzSpot);
+        // Face warmly toward the glowing Lantern Monument & festival fireworks in the north sky
+        const lookMonumentYaw = Math.atan2(vx - fxSpot, vz - 3.5 - fzSpot);
+        n.model.root.rotation.y = lookMonumentYaw + Math.sin(time * 0.65 + n.phase) * 0.08;
+        animateVillager(n.model, dt, time, {
+          mode: 'idle',
+          speed: 0,
+          phase: n.phase,
+          lookTargetPos: new THREE.Vector3(vx + 6, vy + 12, vz - 24),
+        });
+      } else if (n.mode === 'walk' && n.radius > 0) {
         const angle = n.baseAngle + n.speed * time;
         const nx = n.cx + Math.cos(angle) * n.radius;
         const nz = n.cz + Math.sin(angle) * n.radius;
@@ -1485,5 +1569,15 @@ export function createLandmarks(scene) {
     }
   }
 
-  return { group, sailHub, beamRig, animated, update, getBridgeDeckHeight };
+  return {
+    group,
+    sailHub,
+    beamRig,
+    animated,
+    update,
+    getBridgeDeckHeight,
+    setNightMode,
+    setFestivalGatherMode,
+    findNearestTalkableNpc,
+  };
 }

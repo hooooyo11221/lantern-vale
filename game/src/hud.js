@@ -35,6 +35,8 @@ export function createHud({
   const elFireflyCount = document.getElementById('firefly-count');
   const elFireflyPill = document.getElementById('firefly-pill');
   const elStaminaFill = document.getElementById('stamina-fill');
+  const elStaminaLabel = document.getElementById('stamina-label');
+  const elInteractPrompt = document.getElementById('interact-prompt');
   const elMountHint = document.getElementById('mount-hint');
   const elMuteStatus = document.getElementById('mute-status');
   const elToast = document.getElementById('toast-box');
@@ -546,10 +548,10 @@ export function createHud({
       ctx.stroke();
     }
 
-    // Fit full 900x900 world cleanly inside canvas (shifted slightly right so top-left quest card never crowds labels)
+    // Fit full island prominently inside canvas (shifted slightly right so top-left quest card never crowds labels)
     const pad = 28 * dpr;
-    const mapSize = Math.min(W - pad * 2, H - pad * 2) * 1.06;
-    const offsetX = W * 0.53 - mapSize * 0.5;
+    const mapSize = Math.min(W - pad * 2, H - pad * 2) * 1.22;
+    const offsetX = W * 0.54 - mapSize * 0.5;
     const offsetY = H * 0.51 - mapSize * 0.5;
 
     // Soft parchment vignette around island frame
@@ -582,7 +584,7 @@ export function createHud({
     ctx.fillText('Mirror Lake', lx3, ly3);
     ctx.restore();
 
-    // Active quest golden route line
+    // Active quest golden route line (with soft outer aura for clear cartographic contrast)
     if (questState.activeRoute.length > 1 && !questState.finished) {
       ctx.save();
       ctx.beginPath();
@@ -593,26 +595,37 @@ export function createHud({
       });
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
-      ctx.strokeStyle = 'rgba(54, 30, 12, 0.8)';
-      ctx.lineWidth = 7.5 * dpr;
+      ctx.strokeStyle = 'rgba(255, 210, 76, 0.36)';
+      ctx.lineWidth = 13.0 * dpr;
       ctx.stroke();
-      ctx.strokeStyle = '#ffd866';
-      ctx.lineWidth = 4.2 * dpr;
+      ctx.strokeStyle = 'rgba(48, 25, 10, 0.88)';
+      ctx.lineWidth = 8.0 * dpr;
+      ctx.stroke();
+      ctx.strokeStyle = '#ffdc66';
+      ctx.lineWidth = 4.6 * dpr;
       ctx.stroke();
       ctx.setLineDash([8 * dpr, 7 * dpr]);
       ctx.lineDashOffset = -time * 18 * dpr;
-      ctx.strokeStyle = '#fff8d6';
-      ctx.lineWidth = 2 * dpr;
+      ctx.strokeStyle = '#fff9de';
+      ctx.lineWidth = 2.1 * dpr;
       ctx.stroke();
       ctx.restore();
 
-      // Pulsing destination halo
+      // Double-ring pulsing destination halo
       const [dx, dy] = toMap(questState.destination.x, questState.destination.z);
-      const pr = (14 + Math.sin(time * 4) * 4) * dpr;
+      const pr = (16 + Math.sin(time * 4) * 4.2) * dpr;
       ctx.beginPath();
       ctx.arc(dx, dy, pr, 0, Math.PI * 2);
-      ctx.strokeStyle = '#ffe68c';
-      ctx.lineWidth = 2.6 * dpr;
+      ctx.fillStyle = 'rgba(255, 214, 90, 0.22)';
+      ctx.fill();
+      ctx.strokeStyle = '#ffe894';
+      ctx.lineWidth = 2.8 * dpr;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(dx, dy, 11.5 * dpr, 0, Math.PI * 2);
+      ctx.strokeStyle = '#fff7d4';
+      ctx.lineWidth = 1.6 * dpr;
       ctx.stroke();
     }
 
@@ -658,12 +671,15 @@ export function createHud({
       ctx.stroke();
     }
 
-    // Player marker with glow ring
+    // Player marker with crisp luminous ring & directional courier arrow
     ctx.beginPath();
-    ctx.arc(px, py, 12 * dpr, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 240, 185, 0.28)';
+    ctx.arc(px, py, 14.5 * dpr, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(255, 240, 185, 0.34)';
     ctx.fill();
-    drawPlayerArrow(ctx, px, py, playerState.yaw, 10.5 * dpr);
+    ctx.lineWidth = 1.8 * dpr;
+    ctx.strokeStyle = 'rgba(255, 248, 214, 0.88)';
+    ctx.stroke();
+    drawPlayerArrow(ctx, px, py, playerState.yaw, 11.8 * dpr);
 
     // Place parchment nameplates with collision avoidance & canvas-edge clamping
     ctx.font = `700 ${Math.round(13.5 * dpr)}px Georgia, serif`;
@@ -1038,7 +1054,7 @@ export function createHud({
     elWorldMapOverlay.style.display = open ? 'flex' : 'none';
     document.body.classList.toggle('map-open', open);
     if (elCanvas) {
-      elCanvas.style.filter = open ? 'blur(7px) brightness(0.75)' : 'none';
+      elCanvas.style.filter = open ? 'blur(2.5px) brightness(0.92)' : 'none';
     }
     onMapToggle?.(open);
   }
@@ -1076,7 +1092,7 @@ export function createHud({
     elFinaleOverlay.classList.remove('visible');
   });
 
-  function update(dt, time, playerState, questState) {
+  function update(dt, time, playerState, questState, interactionState = null) {
     // Quest card info
     elLanternCount.textContent = `${questState.completedCount}/${QUESTS.length}`;
     for (let i = 0; i < pipEls.length; i++) {
@@ -1098,9 +1114,28 @@ export function createHud({
       elQuestDesc.textContent = q.task;
     }
 
-    // Firefly counter & stamina
+    // Firefly counter & stamina (with infinite golden stamina indicator at 40/40)
     elFireflyCount.textContent = `${questState.firefliesCollected} / ${questState.totalFireflies}`;
     elStaminaFill.style.width = `${Math.round(playerState.stamina * 100)}%`;
+    elStaminaFill.classList.toggle('infinite', !!playerState.infiniteStamina);
+    if (elStaminaLabel) {
+      elStaminaLabel.textContent = playerState.infiniteStamina ? 'Stamina ∞' : 'Stamina';
+    }
+
+    // Contextual high-priority interaction prompt (Deliver > Talk to NPC)
+    const canDeliver = !!interactionState?.canDeliver;
+    const nearNpc = interactionState?.nearNpc || null;
+    if (elInteractPrompt) {
+      if (canDeliver) {
+        elInteractPrompt.textContent = 'Press F to deliver the lantern';
+        elInteractPrompt.classList.add('visible');
+      } else if (nearNpc) {
+        elInteractPrompt.textContent = 'Press F to talk';
+        elInteractPrompt.classList.add('visible');
+      } else {
+        elInteractPrompt.classList.remove('visible');
+      }
+    }
 
     // Contextual mount/dismount badge
     if (playerState.mounted) {
@@ -1113,15 +1148,22 @@ export function createHud({
       elMountHint.classList.remove('visible');
     }
 
-    // Touch Mount/Dismount button label & visual state
+    // Touch action button reuses unified F-key interaction priority: Deliver > Talk > Mount/Dismount
     if (elTouchMountBtn && elTouchMountLabel) {
-      const nextLabel = playerState.mounted ? 'Dismount' : 'Mount';
+      const nextLabel = canDeliver
+        ? 'Deliver'
+        : nearNpc
+          ? 'Talk'
+          : playerState.mounted
+            ? 'Dismount'
+            : 'Mount';
       if (elTouchMountLabel.textContent !== nextLabel) {
         elTouchMountLabel.textContent = nextLabel;
       }
-      elTouchMountBtn.classList.toggle('is-mounted', playerState.mounted);
-      elTouchMountBtn.classList.toggle('can-mount', !playerState.mounted && playerState.nearHorse);
-      elTouchMountBtn.classList.toggle('is-far', !playerState.mounted && !playerState.nearHorse);
+      const hasPriorityAction = canDeliver || !!nearNpc;
+      elTouchMountBtn.classList.toggle('is-mounted', !hasPriorityAction && playerState.mounted);
+      elTouchMountBtn.classList.toggle('can-mount', hasPriorityAction || (!playerState.mounted && playerState.nearHorse));
+      elTouchMountBtn.classList.toggle('is-far', !hasPriorityAction && !playerState.mounted && !playerState.nearHorse);
     }
 
     // Toasts & banners decay

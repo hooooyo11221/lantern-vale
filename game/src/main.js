@@ -66,13 +66,32 @@ function initLanternValeGame() {
 
   const currentSunDir = new THREE.Vector3(0.88, 0.27, -0.39).normalize();
 
-  function setSunLightFromDir(dir, elevDeg = 15.5) {
+  function setSunLightFromDir(dir, elevDeg = 15.5, isNight = false) {
     currentSunDir.copy(dir).normalize();
-    const lowT = THREE.MathUtils.clamp((15.5 - elevDeg) / 10, 0, 1);
-    sunLight.color.setHex(PALETTE.sunColor).lerp(new THREE.Color(0xffa05c), lowT);
-    sunLight.intensity = THREE.MathUtils.lerp(2.25, 1.85, lowT);
-    hemiLight.intensity = THREE.MathUtils.lerp(0.92, 0.72, lowT);
-    renderer.toneMappingExposure = THREE.MathUtils.lerp(1.04, 0.94, lowT);
+    const night = isNight || elevDeg < 0;
+    if (night) {
+      // Cool silver moonlight keeping characters and buildings clearly readable while lanterns & fireworks pop warm gold
+      sunLight.color.setHex(0x9bb8f5);
+      sunLight.intensity = 0.98;
+      hemiLight.color.setHex(0x566ea8);
+      hemiLight.groundColor.setHex(0x382c3a);
+      hemiLight.intensity = 0.66;
+      rimFill.color.setHex(0x6b84c4);
+      rimFill.intensity = 0.36;
+      renderer.toneMappingExposure = 0.98;
+    } else {
+      const lowT = THREE.MathUtils.clamp((15.5 - elevDeg) / 10, 0, 1);
+      sunLight.color.setHex(PALETTE.sunColor).lerp(new THREE.Color(0xffa05c), lowT);
+      sunLight.intensity = THREE.MathUtils.lerp(2.25, 1.85, lowT);
+      hemiLight.color.setHex(PALETTE.hemiSky);
+      hemiLight.groundColor.setHex(PALETTE.hemiGround);
+      hemiLight.intensity = THREE.MathUtils.lerp(0.92, 0.72, lowT);
+      rimFill.color.setHex(0xf0ad84);
+      rimFill.intensity = 0.48;
+      renderer.toneMappingExposure = THREE.MathUtils.lerp(1.04, 0.94, lowT);
+    }
+    water?.setSunDir(currentSunDir);
+    water?.setNightMode(night);
   }
 
   // ---- World Assembly ----
@@ -89,6 +108,14 @@ function initLanternValeGame() {
   const nature = createNature(scene);
   const landmarks = createLandmarks(scene);
 
+  function setNightAtmosphere(enabled) {
+    const isNight = !!enabled;
+    const lightDir = sky.setNightMode(isNight);
+    setSunLightFromDir(lightDir, isNight ? -10 : 15.5, isNight);
+    landmarks.setNightMode(isNight);
+    landmarks.setFestivalGatherMode(isNight);
+  }
+
   const courier = createCourierModel();
   scene.add(courier.root);
 
@@ -101,6 +128,21 @@ function initLanternValeGame() {
   let gameStarted = false;
   let hud = null;
   let player = null;
+  let quests = null;
+  const NPC_TALK_RADIUS = 5.5;
+
+  // Unified F-key / touch action priority: 1. Deliver lantern > 2. Talk to villager NPC > 3. Mount/Dismount horse
+  function handleInteract() {
+    if (!gameStarted || !player || !quests || hud?.isWorldMapOpen()) return false;
+    if (quests.tryDeliver(player.state.pos)) return true;
+    const npc = landmarks.findNearestTalkableNpc(player.state.pos, NPC_TALK_RADIUS);
+    if (npc) {
+      hud.showToast(`${npc.speaker}: "${npc.line}"`, 5.4);
+      audio.playNpcGreet?.();
+      return true;
+    }
+    return player.tryToggleMount();
+  }
 
   hud = createHud({
     onStartGame: () => {
@@ -108,7 +150,7 @@ function initLanternValeGame() {
       gameStarted = true;
       audio.start();
       player.setInputEnabled(true);
-      hud.showToast('Follow the golden road across Stone Bridge to Meadow Farm — press F near your horse to ride!', 5.0);
+      hud.showToast('Follow the golden road to Meadow Farm — press F to mount, talk, or deliver!', 5.0);
     },
     onToggleMute: () => {
       const m = audio.toggleMute();
@@ -124,17 +166,32 @@ function initLanternValeGame() {
       if (gameStarted && !hud.isWorldMapOpen()) player?.tryJump();
     },
     onTouchMount: () => {
-      if (gameStarted && !hud.isWorldMapOpen()) player?.tryToggleMount();
+      if (gameStarted && !hud.isWorldMapOpen()) handleInteract();
     },
   });
 
-  const quests = createQuestSystem({ scene, hud, audio });
+  quests = createQuestSystem({
+    scene,
+    hud,
+    audio,
+    onFestivalComplete: () => {
+      // Transition valley smoothly into starry night for the 5/5 Lantern Festival celebration
+      setNightAtmosphere(true);
+    },
+    onFireflyReward: () => {
+      // 40/40 fireflies reward: infinite stamina + golden courier lantern + radiant golden horse aura
+      player?.setInfiniteStamina(true);
+      courier.setGoldenLantern(true);
+      horse.setGoldenAura(true);
+    },
+  });
 
   player = createPlayerController({
     courier,
     horse,
     domElement: canvas,
     onToast: (msg, dur) => hud.showToast(msg, dur),
+    onInteract: handleInteract,
     audio,
   });
   hud.setTitleFirstDelivery(player.state, quests.state);
@@ -178,6 +235,7 @@ function initLanternValeGame() {
       hud,
       sky,
       setSunLightFromDir,
+      setNightAtmosphere,
       landmarks,
     });
   }
@@ -222,7 +280,7 @@ function initLanternValeGame() {
     clockTime += dt;
 
     // Gentle living world animations run in all states (title, play, and shot presets)
-    water.update(clockTime);
+    water.update(clockTime, scene.fog);
     nature.update(clockTime);
     landmarks.update(clockTime, dt, gameStarted ? player.state.pos : null);
     sky.update(clockTime, dt, player.state.pos);
@@ -231,7 +289,7 @@ function initLanternValeGame() {
       // Hold composed screenshot framing while keeping subtle life & animations active
       player.update(dt, clockTime, camera, true);
       quests.update(dt, clockTime, player.state.pos, false);
-      hud.update(dt, clockTime, player.state, quests.state);
+      hud.update(dt, clockTime, player.state, quests.state, null);
       updateShadowCamera(player.state.pos);
     } else if (!gameStarted) {
       // Title screen: serene slow orbit overlooking Lantern Village & river valley
@@ -249,7 +307,13 @@ function initLanternValeGame() {
       // Active gameplay
       player.update(dt, clockTime, camera, false);
       quests.update(dt, clockTime, player.state.pos, true);
-      hud.update(dt, clockTime, player.state, quests.state);
+      const nearNpc = quests.state.inDeliveryRange
+        ? null
+        : landmarks.findNearestTalkableNpc(player.state.pos, NPC_TALK_RADIUS);
+      hud.update(dt, clockTime, player.state, quests.state, {
+        canDeliver: quests.state.inDeliveryRange,
+        nearNpc,
+      });
       audio.update(dt);
       updateShadowCamera(player.state.pos);
     }
