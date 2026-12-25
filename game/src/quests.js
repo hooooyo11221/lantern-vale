@@ -432,6 +432,46 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
       if (collect) state.firefliesCollected++;
     }
   }
+  function getSaveData() {
+    return {
+      questIndex: state.completedCount,
+      fireflyIds: fireflies.flatMap((f, i) => (f.collected ? [i] : [])),
+      fireflies: state.firefliesCollected,
+      fireflyRewardGranted: state.fireflyRewardGranted,
+      viewpointIds: [...state.discoveredViewpoints],
+      elapsedTime: state.elapsedTime,
+    };
+  }
+  function restoreSaveData(save = {}) {
+    const questIndex = Math.min(Math.max(save.questIndex | 0, 0), QUESTS.length);
+    state.completedCount = questIndex;
+    activateQuest(questIndex);
+    const savedIds = Array.isArray(save.fireflyIds)
+      ? save.fireflyIds.filter((id) => Number.isInteger(id) && id >= 0 && id < fireflies.length)
+      : null;
+    // Legacy saves stored only a count: restore that many from index 0 so 40/40 stays 40/40.
+    const collected = new Set(savedIds ?? Array.from(
+      { length: Math.min(Math.max(save.fireflies | 0, 0), fireflies.length) },
+      (_, i) => i
+    ));
+    state.firefliesCollected = 0;
+    for (let i = 0; i < fireflies.length; i++) {
+      fireflies[i].collected = collected.has(i);
+      fireflies[i].group.visible = !fireflies[i].collected;
+      if (fireflies[i].collected) state.firefliesCollected++;
+    }
+    const validViewpoints = new Set(VIEWPOINTS.map((vp) => vp.id));
+    state.discoveredViewpoints = new Set(
+      (Array.isArray(save.viewpointIds) ? save.viewpointIds : []).filter((id) => validViewpoints.has(id))
+    );
+    state.elapsedTime = Number.isFinite(save.elapsedTime) && save.elapsedTime > 0 ? save.elapsedTime : 0;
+    state.fireflyRewardGranted = false;
+    if (save.fireflyRewardGranted || state.firefliesCollected >= state.totalFireflies) {
+      state.fireflyRewardGranted = true;
+      onFireflyReward?.();
+    }
+    return state;
+  }
   function grantFireflyReward(playerPos) {
     if (state.fireflyRewardGranted) return;
     state.fireflyRewardGranted = true;
@@ -655,6 +695,8 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
     activateQuest,
     tryDeliver,
     grantFireflyReward,
+    getSaveData,
+    restoreSaveData,
     setPresetState,
     seedFestivalFireworks,
     update,

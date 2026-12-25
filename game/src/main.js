@@ -22,7 +22,7 @@ function initLanternValeGame() {
     antialias: true,
     powerPreference: 'high-performance',
   });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
@@ -93,6 +93,7 @@ function initLanternValeGame() {
   const landmarks = createLandmarks(scene);
   // ---- Solid-world colliders derived from landmark building meshes + instanced trees ----
   function collectBuildingColliders(root) {
+    root.updateMatrixWorld(true);
     const out = [];
     const box = new THREE.Box3();
     const size = new THREE.Vector3();
@@ -123,11 +124,16 @@ function initLanternValeGame() {
     if (!player || !quests || shot !== null) return;
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({
-        questIndex: quests.state.completedCount,
-        fireflies: quests.state.firefliesCollected,
+        version: 2,
+        ...quests.getSaveData(),
         x: player.state.pos.x,
         z: player.state.pos.z,
         yaw: player.state.yaw,
+        camYaw: player.state.camYaw,
+        horseX: player.state.horsePos.x,
+        horseZ: player.state.horsePos.z,
+        horseYaw: player.state.horseYaw,
+        mounted: player.state.mounted,
       }));
     } catch { /* storage unavailable: play session-only */ }
   }
@@ -137,12 +143,20 @@ function initLanternValeGame() {
       if (!raw) return false;
       const save = JSON.parse(raw);
       if (!Number.isFinite(save.x) || !Number.isFinite(save.z)) return false;
-      quests.setPresetState(Math.min(Math.max(save.questIndex | 0, 0), 5), Math.min(save.fireflies | 0, 40));
+      quests.restoreSaveData(save);
       if (quests.state.finished) setNightAtmosphere(true);
       const y = getWalkableHeight(save.x, save.z);
       player.state.pos.set(save.x, y, save.z);
-      player.state.horsePos.set(save.x + 4, getWalkableHeight(save.x + 4, save.z + 3), save.z + 3);
+      const horseX = Number.isFinite(save.horseX) ? save.horseX : save.x + 4;
+      const horseZ = Number.isFinite(save.horseZ) ? save.horseZ : save.z + 3;
+      player.state.horsePos.set(horseX, getWalkableHeight(horseX, horseZ), horseZ);
       player.state.yaw = save.yaw || 0;
+      player.state.horseYaw = Number.isFinite(save.horseYaw) ? save.horseYaw : player.state.yaw;
+      player.state.mounted = !!save.mounted;
+      if (Number.isFinite(save.camYaw)) {
+        player.state.camYaw = save.camYaw;
+        player.state.targetCamYaw = save.camYaw;
+      }
       player.state.camCurrentPos.set(save.x, y + 8, save.z + 14);
       player.state.camLookPos.set(save.x, y + 2.3, save.z);
       return true;
@@ -288,7 +302,7 @@ function initLanternValeGame() {
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
     if (hud.isWorldMapOpen()) {
       hud.drawWorldMap(player.state, quests.state, clockTime);
     }
