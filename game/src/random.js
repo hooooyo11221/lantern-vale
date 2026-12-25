@@ -1,5 +1,4 @@
 // Deterministic PRNG, procedural 2D noise, and Catmull-Rom spline utilities
-
 export function createRng(seed) {
   let state = seed >>> 0;
   return function next() {
@@ -9,27 +8,22 @@ export function createRng(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
-
 export function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
 }
-
 export function lerp(a, b, t) {
   return a + (b - a) * t;
 }
-
 export function smoothstep(edge0, edge1, x) {
   const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
 }
-
 export function hash2D(ix, iz, seed = 1337) {
   let h = Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1442695041);
   h = (h ^ (h >>> 13)) >>> 0;
   h = Math.imul(h, 1274126177) >>> 0;
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
-
 export function valueNoise2D(x, z, seed = 1337) {
   const ix = Math.floor(x);
   const iz = Math.floor(z);
@@ -43,7 +37,6 @@ export function valueNoise2D(x, z, seed = 1337) {
   const d = hash2D(ix + 1, iz + 1, seed);
   return lerp(lerp(a, b, ux), lerp(c, d, ux), uz);
 }
-
 export function fbm2D(x, z, octaves = 4, seed = 1337) {
   let value = 0;
   let amp = 0.5;
@@ -57,7 +50,6 @@ export function fbm2D(x, z, octaves = 4, seed = 1337) {
   }
   return value / norm;
 }
-
 export function ridgedNoise2D(x, z, octaves = 3, seed = 2741) {
   let value = 0;
   let amp = 0.5;
@@ -73,8 +65,6 @@ export function ridgedNoise2D(x, z, octaves = 3, seed = 2741) {
   }
   return value / norm;
 }
-
-// Subdivide a 2D polyline with centripetal-like Catmull-Rom interpolation
 export function sampleCatmullRom(controlPoints, spacing = 7) {
   const n = controlPoints.length;
   if (n < 2) return controlPoints.map((p) => [p[0], p[1]]);
@@ -109,7 +99,6 @@ export function sampleCatmullRom(controlPoints, spacing = 7) {
   out.push([last[0], last[1]]);
   return out;
 }
-
 export function pointToSegmentDistSq(px, pz, ax, az, bx, bz) {
   const dx = bx - ax;
   const dz = bz - az;

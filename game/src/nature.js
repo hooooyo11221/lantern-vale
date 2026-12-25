@@ -5,6 +5,8 @@ import { createRng, fbm2D } from './random.js';
 import { buildWorldData, getRoadDistance, getTerrainHeight, getTerrainNormal } from './terrain.js';
 
 // Clear zones around landmarks and key screenshot sightlines
+import { createGlowTexture } from './glow.js';
+
 const CLEAR_ZONES = [
   { x: -95, z: 45, r: 46 },   // Lantern Village
   { x: 5, z: -15, r: 30 },    // Stone Bridge
@@ -17,7 +19,6 @@ const CLEAR_ZONES = [
   { x: -162, z: 103, r: 16 },
   { x: -140, z: 85, r: 14 },
 ];
-
 function isClearOfLandmarks(x, z, extraPad = 0) {
   for (let i = 0; i < CLEAR_ZONES.length; i++) {
     const cz = CLEAR_ZONES[i];
@@ -58,23 +59,6 @@ function createGrassTuftGeometry() {
 }
 
 // Soft radial glow sprite texture created procedurally on an offscreen canvas
-export function createGlowTexture(innerHex = 'rgba(255, 240, 190, 0.92)', midHex = 'rgba(255, 186, 74, 0.34)') {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 64;
-  const ctx = c.getContext('2d');
-  const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
-  g.addColorStop(0, innerHex);
-  g.addColorStop(0.28, midHex);
-  g.addColorStop(0.62, 'rgba(255, 168, 62, 0.08)');
-  g.addColorStop(1, 'rgba(255, 165, 60, 0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 64);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 export function createNature(scene) {
   const rng = createRng(409217);
   const wd = buildWorldData();
@@ -728,5 +712,9 @@ export function createNature(scene) {
     }
   }
 
-  return { group, glowTex, update };
+  const treeColliders = [
+    ...pineData.map((t) => ({ x: t.x, z: t.z, r: 0.6 * t.scale, top: t.y + 9 })),
+    ...roundData.map((t) => ({ x: t.x, z: t.z, r: 0.55 * t.scale, top: t.y + 7 })),
+  ];
+  return { group, glowTex, update, treeColliders };
 }

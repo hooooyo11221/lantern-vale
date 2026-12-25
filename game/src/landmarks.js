@@ -3,8 +3,8 @@ import * as THREE from 'three';
 import { BRIDGE_SPEC, LANDMARK_BY_ID, PALETTE, WATER_LEVEL } from './config.js';
 import { createRng } from './random.js';
 import { getBridgeDeckHeight, getTerrainHeight } from './terrain.js';
-import { createGlowTexture } from './nature.js';
-import { animateVillager, createVillagerModel } from './characters.js';
+import { createGlowTexture } from './glow.js';
+import { animateVillager, createVillagerModel } from './villagers.js';
 
 // One-line villager dialogue lines for Lantern Village square (praising the lantern + hinting at scenic viewpoints)
 export const VILLAGER_DIALOGUE_LINES = {

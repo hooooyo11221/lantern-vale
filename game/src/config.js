@@ -1,11 +1,9 @@
 // Lantern Vale — core constants, golden-hour palette, landmarks, roads, and quests
-
 export const WORLD_SIZE = 900;
 export const HALF_WORLD = WORLD_SIZE * 0.5;
 export const WATER_LEVEL = 0.0;
 export const WORLD_SEED = 20261224;
 export const BOUND_RADIUS = 395;
-
 export const PALETTE = {
   skyZenith: 0x2c4770,
   skyMid: 0x916c80,
@@ -34,19 +32,15 @@ export const PALETTE = {
   shrineDark: 0x3f424e,
   goldAccent: 0xf2c256,
 };
-
-// Bridge geometry shared by terrain ramps, landmark mesh, and walkable deck
 export const BRIDGE_SPEC = {
   x: 5,
   z: -15,
-  // Bridge spans WSW -> ENE, perpendicular to the SSE-flowing river
   angle: -0.36, // radians in XZ plane (cos(angle), sin(angle)) = (+0.936, -0.352)
   length: 54,
   width: 9.2,
   baseY: 4.1,
   archLift: 2.9,
 };
-
 export const LANDMARKS = [
   {
     id: 'village',
@@ -140,10 +134,7 @@ export const LANDMARKS = [
     deliveryOffset: [0, 0],
   },
 ];
-
 export const LANDMARK_BY_ID = Object.fromEntries(LANDMARKS.map((lm) => [lm.id, lm]));
-
-// River flowing from northern mountain falls through bridge & Mirror Lake to southern bay
 export const RIVER_CONTROL_POINTS = [
   [-86, -196],
   [-62, -150],
@@ -156,8 +147,6 @@ export const RIVER_CONTROL_POINTS = [
   [-36, 218], // Harbour bay mouth
   [-42, 310], // Open sea
 ];
-
-// Dirt road polylines linking every landmark and scenic vista
 export const ROAD_SEGMENTS = {
   overlookToVillage: [
     [-218, 142],
@@ -230,8 +219,6 @@ export const ROAD_SEGMENTS = {
     [35, -195],
   ],
 };
-
-// Five-leg festival lantern delivery quest chain
 export const QUESTS = [
   {
     id: 0,
@@ -292,8 +279,6 @@ export const QUESTS = [
     ],
   },
 ];
-
-// Hidden exploration viewpoints
 export const VIEWPOINTS = [
   { id: 'overlook', name: 'Suncrest Overlook', subtitle: 'Golden vista above Lantern Village', x: -168, z: 108, radius: 18 },
   { id: 'falls', name: 'Whispering Falls', subtitle: 'Glacial spring feeding the valley river', x: -64, z: -166, radius: 22 },

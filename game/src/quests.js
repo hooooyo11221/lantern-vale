@@ -3,9 +3,7 @@ import * as THREE from 'three';
 import { LANDMARK_BY_ID, PALETTE, QUESTS, VIEWPOINTS } from './config.js';
 import { createRng } from './random.js';
 import { buildWorldData, getQuestRoutePoints, getWalkableHeight } from './terrain.js';
-import { createGlowTexture } from './nature.js';
-
-// Vertically fading, Fresnel-softened golden shader for the slender destination beacon shaft
+import { createGlowTexture } from './glow.js';
 function createBeaconBeamMaterial({
   colorHex = PALETTE.beaconGold,
   height = 145,
@@ -52,10 +50,8 @@ function createBeaconBeamMaterial({
       varying vec3 vNormalView;
       varying vec3 vViewPos;
       void main() {
-        // Soft rise from ground delivery ring and graceful fade into the golden-hour sky
         float baseFade = smoothstep(0.0, 0.038, vHeightNorm);
         float skyFade = pow(clamp(1.0 - vHeightNorm, 0.0, 1.0), uPowerFade) * smoothstep(1.0, 0.76, vHeightNorm);
-        // Soften cylindrical silhouette edges so the shaft reads as ethereal light, not a solid column
         float edgeFade = pow(abs(dot(normalize(vNormalView), normalize(vViewPos))), uFresnelPower);
         float shimmer = 1.0 + sin(vHeightNorm * 14.0 - uTime * 2.2) * uShimmerAmp;
         float alpha = clamp(baseFade * skyFade * edgeFade * uMaxOpacity * shimmer, 0.0, 1.0);
@@ -64,12 +60,9 @@ function createBeaconBeamMaterial({
     `,
   });
 }
-
 function createDestinationBeacon(glowTex) {
   const beaconGroup = new THREE.Group();
   beaconGroup.name = 'destinationBeacon';
-
-  // Three slender concentric faded golden light veils (far slimmer & softer than solid cylinders)
   const outerHeight = 148;
   const outerBeamGeo = new THREE.CylinderGeometry(1.05, 1.85, outerHeight, 16, 1, true);
   outerBeamGeo.translate(0, outerHeight * 0.5, 0);
@@ -82,7 +75,6 @@ function createDestinationBeacon(glowTex) {
     shimmerAmp: 0.08,
   });
   beaconGroup.add(new THREE.Mesh(outerBeamGeo, outerBeamMat));
-
   const midHeight = 138;
   const midBeamGeo = new THREE.CylinderGeometry(0.56, 1.0, midHeight, 14, 1, true);
   midBeamGeo.translate(0, midHeight * 0.5, 0);
@@ -95,7 +87,6 @@ function createDestinationBeacon(glowTex) {
     shimmerAmp: 0.1,
   });
   beaconGroup.add(new THREE.Mesh(midBeamGeo, midBeamMat));
-
   const innerHeight = 124;
   const innerBeamGeo = new THREE.CylinderGeometry(0.22, 0.42, innerHeight, 10, 1, true);
   innerBeamGeo.translate(0, innerHeight * 0.5, 0);
@@ -108,8 +99,6 @@ function createDestinationBeacon(glowTex) {
     shimmerAmp: 0.12,
   });
   beaconGroup.add(new THREE.Mesh(innerBeamGeo, innerBeamMat));
-
-  // Crisp, prominent pulsing ground delivery rings + warm ground pool glow
   const ringGeo = new THREE.TorusGeometry(5.6, 0.28, 8, 32);
   ringGeo.rotateX(Math.PI * 0.5);
   const ringMat = new THREE.MeshBasicMaterial({
@@ -122,14 +111,12 @@ function createDestinationBeacon(glowTex) {
   const deliveryRing = new THREE.Mesh(ringGeo, ringMat);
   deliveryRing.position.y = 0.52;
   beaconGroup.add(deliveryRing);
-
   const innerRing = new THREE.Mesh(
     new THREE.TorusGeometry(3.8, 0.16, 8, 24).rotateX(Math.PI * 0.5),
     ringMat
   );
   innerRing.position.y = 0.68;
   beaconGroup.add(innerRing);
-
   const groundPool = new THREE.Mesh(
     new THREE.CircleGeometry(5.8, 24).rotateX(-Math.PI * 0.5),
     new THREE.MeshBasicMaterial({
@@ -143,7 +130,6 @@ function createDestinationBeacon(glowTex) {
   );
   groundPool.position.y = 0.24;
   beaconGroup.add(groundPool);
-
   const markerLantern = new THREE.Mesh(
     new THREE.OctahedronGeometry(0.88, 0),
     new THREE.MeshStandardMaterial({
@@ -155,7 +141,6 @@ function createDestinationBeacon(glowTex) {
   );
   markerLantern.position.y = 3.2;
   beaconGroup.add(markerLantern);
-
   const beaconHalo = new THREE.Sprite(
     new THREE.SpriteMaterial({
       map: glowTex,
@@ -169,7 +154,6 @@ function createDestinationBeacon(glowTex) {
   beaconHalo.position.y = 3.2;
   beaconHalo.scale.set(4.6, 4.6, 1);
   beaconGroup.add(beaconHalo);
-
   return {
     beaconGroup,
     beamMaterials: [outerBeamMat, midBeamMat, innerBeamMat],
@@ -179,8 +163,6 @@ function createDestinationBeacon(glowTex) {
     beaconHalo,
   };
 }
-
-// Persistent glowing lantern markers that light up at each landmark once its festival lantern is delivered
 function createDeliveredLanternMarkers(glowTex) {
   const matIron = new THREE.MeshStandardMaterial({ color: 0x353138, flatShading: true, roughness: 0.7, metalness: 0.4 });
   const matGold = new THREE.MeshStandardMaterial({ color: 0xf2c256, flatShading: true, roughness: 0.4, metalness: 0.45 });
@@ -191,7 +173,6 @@ function createDeliveredLanternMarkers(glowTex) {
     flatShading: true,
     roughness: 0.25,
   });
-
   const markers = [];
   for (let i = 0; i < QUESTS.length; i++) {
     const q = QUESTS[i];
@@ -199,13 +180,10 @@ function createDeliveredLanternMarkers(glowTex) {
     const dx = lm.x + (lm.deliveryOffset?.[0] ?? 0);
     const dz = lm.z + (lm.deliveryOffset?.[1] ?? 0);
     const dy = getWalkableHeight(dx, dz);
-
     const marker = new THREE.Group();
     marker.position.set(dx, dy, dz);
     marker.visible = false;
-
     if (q.toId === 'village') {
-      // Village square already has its central stone pedestal monument; add a festive celebration glow halo when lit
       const halo = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: glowTex,
@@ -254,16 +232,13 @@ function createDeliveredLanternMarkers(glowTex) {
   }
   return markers;
 }
-
 export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFireflyReward }) {
   const rng = createRng(99301);
   const wd = buildWorldData();
   const group = new THREE.Group();
   group.name = 'questSystem';
-
   const glowTex = createGlowTexture();
   const DELIVERY_RADIUS = 11.0;
-
   const state = {
     questIndex: 0,
     completedCount: 0,
@@ -277,17 +252,13 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
     activeRoute: [],
     destination: { x: 0, y: 0, z: 0, name: '' },
   };
-
   // ---- 1. Slender Tapered Destination Beacon & Delivered Landmark Lanterns ----
   const beacon = createDestinationBeacon(glowTex);
   group.add(beacon.beaconGroup);
-
   const deliveredMarkers = createDeliveredLanternMarkers(glowTex);
   for (const m of deliveredMarkers) group.add(m);
-
   // ---- 2. 40 Collectible Glowing Fireflies Along Routes, Bridge & Viewpoints ----
   const fireflySpots = [];
-  // Signature cluster drifting gracefully around Stone Bridge arches & river banks
   const guaranteedSpots = [
     [-4, -22], [3, -29], [11, -24], [-10, -16], [16, -20],
     [-162, 102], [-138, 80], // Hillside approach
@@ -303,7 +274,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
   for (const [fx, fz] of guaranteedSpots) {
     fireflySpots.push([fx, fz]);
   }
-  // Fill remaining spots deterministically along sampled road segments up to 40
   const segKeys = Object.keys(wd.sampledRoads);
   while (fireflySpots.length < 40) {
     const key = segKeys[Math.floor(rng() * segKeys.length)];
@@ -322,7 +292,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
       fireflySpots.push([x, z]);
     }
   }
-
   const ffOrbGeo = new THREE.SphereGeometry(0.14, 8, 6);
   const ffOrbMat = new THREE.MeshBasicMaterial({ color: 0xffec92 });
   const ffSpriteMat = new THREE.SpriteMaterial({
@@ -333,7 +302,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
-
   const fireflies = fireflySpots.map(([fx, fz], i) => {
     const fy = Math.max(getWalkableHeight(fx, fz), 1.6) + 1.55;
     const ffGroup = new THREE.Group();
@@ -353,7 +321,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
       collected: false,
     };
   });
-
   // ---- 3. Sparkle / Lantern Burst Particle Pool (Deliveries, Pickups & Fireworks) ----
   const burstParticles = [];
   const pGeo = new THREE.OctahedronGeometry(0.46, 0);
@@ -379,8 +346,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
     });
   }
   let burstCursor = 0;
-
-  // Radiant starburst bloom sprites for vivid night-sky festival fireworks
   const fireworkFlashPool = [];
   for (let i = 0; i < 12; i++) {
     const sp = new THREE.Sprite(
@@ -398,7 +363,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
     fireworkFlashPool.push({ sprite: sp, life: 0, maxLife: 1.4, baseScale: 10 });
   }
   let flashCursor = 0;
-
   function spawnFireworkFlash(origin, colorHex, scale = 12, life = 1.6, opacity = 0.85) {
     const f = fireworkFlashPool[flashCursor];
     flashCursor = (flashCursor + 1) % fireworkFlashPool.length;
@@ -411,7 +375,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
     f.life = life;
     f.maxLife = life;
   }
-
   function spawnSparkleBurst(origin, count, colorHex, speed = 10, gravity = -7, maxLife = 1.4, size = 1.0) {
     for (let i = 0; i < count; i++) {
       const p = burstParticles[burstCursor];
@@ -430,16 +393,13 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
       p.maxLife = p.life;
     }
   }
-
   let fireworkTimer = 0;
   const fireworkColors = [0xffd25a, 0xff7052, 0x7be0d6, 0xffa6d8, 0xfff3b0];
-
   function syncDeliveredMarkers() {
     for (let i = 0; i < deliveredMarkers.length; i++) {
       deliveredMarkers[i].visible = i < state.completedCount;
     }
   }
-
   function activateQuest(index) {
     state.questIndex = index;
     syncDeliveredMarkers();
@@ -460,13 +420,10 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
     beacon.beaconGroup.visible = true;
     beacon.beaconGroup.position.set(dx, dy, dz);
   }
-
   activateQuest(0);
-
   function setPresetState(questIndex, firefliesCount = 8) {
     state.completedCount = questIndex;
     activateQuest(questIndex);
-    // Mark first few distant fireflies as collected without removing bridge fireflies (indices 0..4)
     state.firefliesCollected = 0;
     for (let i = 0; i < fireflies.length; i++) {
       const collect = i >= 10 && i < 10 + firefliesCount;
@@ -475,7 +432,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
       if (collect) state.firefliesCollected++;
     }
   }
-
   function grantFireflyReward(playerPos) {
     if (state.fireflyRewardGranted) return;
     state.fireflyRewardGranted = true;
@@ -492,21 +448,17 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
       6.0
     );
   }
-
   function tryDeliver(playerPos) {
     if (state.finished || !playerPos || !beacon.beaconGroup.visible) return false;
     const dist = Math.hypot(playerPos.x - state.destination.x, playerPos.z - state.destination.z);
     if (dist >= DELIVERY_RADIUS) return false;
-
     const deliveredQuest = QUESTS[state.questIndex];
     state.completedCount = state.questIndex + 1;
     state.inDeliveryRange = false;
     const burstPos = new THREE.Vector3(state.destination.x, state.destination.y + 2.5, state.destination.z);
     spawnSparkleBurst(burstPos, 38, 0xffd564, 13.5, -4.5, 1.8, 1.35);
-    // Buoyant warm amber lantern embers rising into the dusk air
     spawnSparkleBurst(burstPos, 16, 0xfff2b0, 6.0, 1.8, 2.2, 0.9);
     audio?.playDeliveryChime(state.completedCount === QUESTS.length);
-
     if (state.completedCount >= QUESTS.length) {
       activateQuest(QUESTS.length);
       onFestivalComplete?.();
@@ -531,9 +483,7 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
     }
     return true;
   }
-
   function seedFestivalFireworks() {
-    // Vivid radial starbursts positioned in the open night sky windows over Lantern Village for Shot 6 & finale
     const vLm = LANDMARK_BY_ID.village;
     const bursts = [
       { ox: 22, oy: 31, oz: -26, color: 0xffd85a, coreColor: 0xfff5c0, radius: 6.4, count: 36, flash: 16.0 },
@@ -570,13 +520,10 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
     }
     fireworkTimer = 1.15;
   }
-
   function update(dt, time, playerPos, gameplayActive = true) {
     if (gameplayActive && !state.finished) {
       state.elapsedTime += dt;
     }
-
-    // Animate destination beacon & ring
     if (beacon.beaconGroup.visible) {
       const pulse = 1 + Math.sin(time * 3.0) * 0.08;
       beacon.deliveryRing.scale.set(pulse, pulse, 1);
@@ -588,8 +535,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
       }
       const hs = 4.5 + Math.sin(time * 3.2) * 0.45;
       beacon.beaconHalo.scale.set(hs, hs, 1);
-
-      // Track delivery proximity (player presses F to deliver the lantern)
       if (gameplayActive && playerPos) {
         const dist = Math.hypot(playerPos.x - state.destination.x, playerPos.z - state.destination.z);
         state.inDeliveryRange = dist < DELIVERY_RADIUS;
@@ -599,15 +544,12 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
     } else {
       state.inDeliveryRange = false;
     }
-
-    // Animate and collect glowing fireflies (with gentle magnetic pull near courier)
     for (let i = 0; i < fireflies.length; i++) {
       const f = fireflies[i];
       if (f.collected) continue;
       let tx = f.baseX + Math.sin(time * 1.6 + f.phase) * 0.8;
       let ty = f.baseY + Math.sin(time * 2.4 + f.phase) * 0.55;
       let tz = f.baseZ + Math.cos(time * 1.4 + f.phase) * 0.8;
-
       if (gameplayActive && playerPos) {
         const d = Math.hypot(playerPos.x - tx, playerPos.z - tz);
         if (d < 7.2 && d > 0.1 && Math.abs(playerPos.y - ty) < 5.0) {
@@ -618,7 +560,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
         }
         f.group.position.set(tx, ty, tz);
         f.group.rotation.y = time * 2.1 + f.phase;
-
         if (d < 4.6 && Math.abs(playerPos.y - ty) < 4.8) {
           f.collected = true;
           f.group.visible = false;
@@ -627,7 +568,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
           spawnSparkleBurst(f.group.position.clone(), 6, 0xffb84d, 4.2, 1.4, 1.1, 0.55);
           audio?.playPickup();
           hud?.pulseFireflyCounter();
-
           const n = state.firefliesCollected;
           if (n === 1) {
             hud?.showToast('Firefly gathered! (1/40) — Follow golden glows along roads and shores', 3.6);
@@ -642,8 +582,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
         f.group.rotation.y = time * 2.1 + f.phase;
       }
     }
-
-    // Check hidden viewpoints for scenic discovery toasts & harmonic chime
     if (gameplayActive && playerPos) {
       for (let i = 0; i < VIEWPOINTS.length; i++) {
         const vp = VIEWPOINTS[i];
@@ -667,8 +605,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
         }
       }
     }
-
-    // Finale fireworks bursting over Lantern Village!
     if (state.finished) {
       fireworkTimer -= dt;
       if (fireworkTimer <= 0) {
@@ -684,8 +620,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
         audio?.playFirework();
       }
     }
-
-    // Update firework core bloom sprites
     for (let i = 0; i < fireworkFlashPool.length; i++) {
       const f = fireworkFlashPool[i];
       if (f.life <= 0) continue;
@@ -699,8 +633,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
       f.sprite.scale.set(sc, sc, 1);
       f.sprite.material.opacity = Math.max(0, frac * 0.85);
     }
-
-    // Update burst particles
     for (let i = 0; i < burstParticles.length; i++) {
       const p = burstParticles[i];
       if (p.life <= 0) continue;
@@ -716,7 +648,6 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
       p.mesh.material.opacity = Math.max(0, p.life / p.maxLife);
     }
   }
-
   scene.add(group);
   return {
     state,

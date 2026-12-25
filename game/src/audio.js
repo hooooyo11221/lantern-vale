@@ -1,5 +1,4 @@
 // Procedural WebAudio soundscape: gentle wind, birdsong, pentatonic plucks, organic footsteps, hoofbeats, chimes & fireworks
-
 export function createAudioEngine() {
   let ctx = null;
   let masterGain = null;
@@ -9,13 +8,9 @@ export function createAudioEngine() {
   let birdTimer = 3.5;
   let musicTimer = 1.8;
   let noteIndex = 0;
-
   const TARGET_MASTER_GAIN = 0.24;
-
-  // Warm D-major pentatonic scale frequencies (Hz)
   const PENTATONIC = [293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99];
   const MELODY_PATTERN = [0, 2, 3, 5, 4, 3, 2, 1, 0, 3, 5, 6, 5, 4, 2, 3];
-
   function start() {
     if (started) {
       if (ctx && ctx.state === 'suspended') ctx.resume();
@@ -24,23 +19,18 @@ export function createAudioEngine() {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return;
     ctx = new AudioCtx();
-
-    // Soft master limiter/compressor prevents clipping when chimes, hoofbeats & fireworks overlap
     const compressor = ctx.createDynamicsCompressor();
     compressor.threshold.value = -14;
     compressor.knee.value = 18;
     compressor.ratio.value = 4;
     compressor.attack.value = 0.006;
     compressor.release.value = 0.14;
-
     masterGain = ctx.createGain();
     masterGain.gain.setValueAtTime(0.0001, ctx.currentTime);
     masterGain.gain.linearRampToValueAtTime(muted ? 0.0001 : TARGET_MASTER_GAIN, ctx.currentTime + 0.18);
     masterGain.connect(compressor);
     compressor.connect(ctx.destination);
     started = true;
-
-    // Reusable short filtered-noise buffer for organic footsteps, hoofbeats & firework puffs
     const shortLen = Math.floor(ctx.sampleRate * 0.22);
     noiseBufShort = ctx.createBuffer(1, shortLen, ctx.sampleRate);
     const shortData = noiseBufShort.getChannelData(0);
@@ -50,8 +40,6 @@ export function createAudioEngine() {
       prev = prev * 0.45 + w * 0.55;
       shortData[i] = prev;
     }
-
-    // Continuous soft golden-hour valley breeze (dual-band: warm low body + drifting bandpass sigh)
     const bufferSize = ctx.sampleRate * 3;
     const noiseBuf = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const data = noiseBuf.getChannelData(0);
@@ -64,12 +52,10 @@ export function createAudioEngine() {
     const windSrc = ctx.createBufferSource();
     windSrc.buffer = noiseBuf;
     windSrc.loop = true;
-
     const windFilter = ctx.createBiquadFilter();
     windFilter.type = 'bandpass';
     windFilter.frequency.value = 320;
     windFilter.Q.value = 1.5;
-
     const lfo = ctx.createOscillator();
     lfo.frequency.value = 0.11;
     const lfoGain = ctx.createGain();
@@ -77,13 +63,11 @@ export function createAudioEngine() {
     lfo.connect(lfoGain);
     lfoGain.connect(windFilter.frequency);
     lfo.start();
-
     const windGain = ctx.createGain();
     windGain.gain.value = 0.13;
     windSrc.connect(windFilter);
     windFilter.connect(windGain);
     windGain.connect(masterGain);
-
     const lowBreezeFilter = ctx.createBiquadFilter();
     lowBreezeFilter.type = 'lowpass';
     lowBreezeFilter.frequency.value = 175;
@@ -92,10 +76,8 @@ export function createAudioEngine() {
     windSrc.connect(lowBreezeFilter);
     lowBreezeFilter.connect(lowBreezeGain);
     lowBreezeGain.connect(masterGain);
-
     windSrc.start();
   }
-
   function toggleMute() {
     muted = !muted;
     if (masterGain && ctx) {
@@ -103,8 +85,6 @@ export function createAudioEngine() {
     }
     return muted;
   }
-
-  // Sample-accurate warm harmonic pluck scheduled cleanly via ctx.currentTime
   function playPluckAt(freq, volume = 0.12, duration = 1.15, delaySec = 0) {
     if (!ctx || muted || ctx.state !== 'running') return;
     const t0 = ctx.currentTime + delaySec;
@@ -112,20 +92,16 @@ export function createAudioEngine() {
     const osc2 = ctx.createOscillator();
     const filter = ctx.createBiquadFilter();
     const gain = ctx.createGain();
-
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(freq, t0);
     osc2.type = 'sine';
     osc2.frequency.setValueAtTime(freq * 2, t0);
-
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(Math.min(2400, freq * 3.2), t0);
     filter.frequency.exponentialRampToValueAtTime(Math.max(320, freq * 0.9), t0 + duration);
-
     gain.gain.setValueAtTime(0.0001, t0);
     gain.gain.linearRampToValueAtTime(volume, t0 + 0.016);
     gain.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
-
     osc.connect(filter);
     const overtoneGain = ctx.createGain();
     overtoneGain.gain.value = 0.18;
@@ -133,49 +109,39 @@ export function createAudioEngine() {
     overtoneGain.connect(filter);
     filter.connect(gain);
     gain.connect(masterGain);
-
     osc.start(t0);
     osc2.start(t0);
     osc.stop(t0 + duration + 0.05);
     osc2.stop(t0 + duration + 0.05);
   }
-
-  // Soft filtered noise burst helper for footsteps, horse hoofbeats & firework air puffs
   function playNoiseBurstAt(centerFreq, q, volume, duration, delaySec = 0) {
     if (!ctx || !noiseBufShort || muted || ctx.state !== 'running') return;
     const t0 = ctx.currentTime + delaySec;
     const src = ctx.createBufferSource();
     src.buffer = noiseBufShort;
-
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(centerFreq, t0);
     filter.Q.value = q;
-
     const g = ctx.createGain();
     g.gain.setValueAtTime(0.0001, t0);
     g.gain.linearRampToValueAtTime(volume, t0 + 0.008);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + duration);
-
     src.connect(filter);
     filter.connect(g);
     g.connect(masterGain);
     src.start(t0);
     src.stop(t0 + duration + 0.02);
   }
-
-  // Soft, gentle valley birdsong (mellow lowpassed range, never piercing)
   function playBirdChirp() {
     if (!ctx || muted || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     const baseFreq = 1520 + Math.random() * 620;
     const notes = Math.random() > 0.45 ? 2 : 3;
-
     const lpf = ctx.createBiquadFilter();
     lpf.type = 'lowpass';
     lpf.frequency.value = 2900;
     lpf.connect(masterGain);
-
     for (let k = 0; k < notes; k++) {
       const t0 = now + k * (0.12 + Math.random() * 0.03);
       const osc = ctx.createOscillator();
@@ -194,13 +160,10 @@ export function createAudioEngine() {
       osc.stop(t0 + 0.13);
     }
   }
-
-  // Distinct organic footsteps (soft earth scuff) vs horse hoofbeats (warm double-cadence knock)
   function playStep(isHorse = false) {
     if (!ctx || muted || ctx.state !== 'running') return;
     const now = ctx.currentTime;
     if (isHorse) {
-      // Primary hoof strike: warm low thud + woody dirt knock
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'triangle';
@@ -212,12 +175,9 @@ export function createAudioEngine() {
       g.connect(masterGain);
       osc.start(now);
       osc.stop(now + 0.075);
-
       playNoiseBurstAt(430 + Math.random() * 110, 1.8, 0.085, 0.052, 0);
-      // Subtle paired trailing hoofbeat tap
       playNoiseBurstAt(520 + Math.random() * 120, 2.0, 0.048, 0.04, 0.042);
     } else {
-      // Soft boot step on meadow dirt
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
       osc.type = 'sine';
@@ -229,11 +189,9 @@ export function createAudioEngine() {
       g.connect(masterGain);
       osc.start(now);
       osc.stop(now + 0.068);
-
       playNoiseBurstAt(620 + Math.random() * 160, 1.4, 0.052, 0.048, 0);
     }
   }
-
   function playJump(isHorse = false) {
     if (!ctx || muted || ctx.state !== 'running') return;
     const now = ctx.currentTime;
@@ -251,29 +209,23 @@ export function createAudioEngine() {
     osc.stop(now + 0.12);
     playNoiseBurstAt(520, 1.2, 0.045, 0.08, 0);
   }
-
   function playMount(mounting = true) {
     if (!ctx || muted || ctx.state !== 'running') return;
     playNoiseBurstAt(mounting ? 380 : 320, 1.3, 0.07, 0.09, 0);
     playPluckAt(mounting ? 369.99 : 293.66, 0.075, 0.45, 0.02);
     playPluckAt(mounting ? 440.0 : 246.94, 0.065, 0.5, 0.09);
   }
-
   function playNpcGreet() {
     if (!ctx || muted || ctx.state !== 'running') return;
     playPluckAt(440.0, 0.09, 0.45, 0.0);
     playPluckAt(587.33, 0.085, 0.55, 0.08);
   }
-
-  // Sparkling, mellow D-major firefly pickup chime (scheduled sample-accurately)
   function playPickup() {
     if (!ctx || muted || ctx.state !== 'running') return;
     playPluckAt(587.33, 0.13, 0.55, 0.0);
     playPluckAt(880.0, 0.12, 0.65, 0.06);
     playPluckAt(1174.66, 0.095, 0.78, 0.12);
   }
-
-  // Lush open-fifth harmonic swell for discovering hidden scenic viewpoints
   function playViewpointChime() {
     if (!ctx || muted || ctx.state !== 'running') return;
     const chord = [293.66, 440.0, 587.33, 739.99, 880.0];
@@ -281,11 +233,8 @@ export function createAudioEngine() {
       playPluckAt(chord[i], 0.11, 1.65, i * 0.075);
     }
   }
-
-  // Warm festival delivery fanfare (with fuller celebratory cadence on 5/5 finale)
   function playDeliveryChime(isFinale = false) {
     if (!ctx || muted || ctx.state !== 'running') return;
-    // Resonant bass foundation
     playPluckAt(146.83, 0.14, 2.2, 0.0);
     const notes = isFinale
       ? [293.66, 369.99, 440.0, 587.33, 739.99, 880.0, 1174.66]
@@ -294,8 +243,6 @@ export function createAudioEngine() {
       playPluckAt(notes[idx], isFinale ? 0.15 : 0.145, 1.55, idx * 0.09);
     }
   }
-
-  // Gentle festive firework: soft distant burst + airy crackle + warm twinkling pentatonic stars
   function playFirework() {
     if (!ctx || muted || ctx.state !== 'running') return;
     const now = ctx.currentTime;
@@ -310,13 +257,11 @@ export function createAudioEngine() {
     bg.connect(masterGain);
     boom.start(now);
     boom.stop(now + 0.21);
-
     playNoiseBurstAt(1250 + Math.random() * 350, 1.6, 0.052, 0.15, 0.015);
     const baseIdx = Math.floor(Math.random() * (PENTATONIC.length - 2));
     playPluckAt(PENTATONIC[baseIdx] * 1.5, 0.075, 0.85, 0.03);
     playPluckAt(PENTATONIC[baseIdx + 2] * 1.5, 0.06, 0.95, 0.11);
   }
-
   function update(dt) {
     if (!started || muted || !ctx || ctx.state !== 'running') return;
     birdTimer -= dt;
@@ -335,7 +280,6 @@ export function createAudioEngine() {
       musicTimer = 0.88 + (noteIndex % 3 === 0 ? 0.55 : 0.12);
     }
   }
-
   return {
     start,
     toggleMute,
