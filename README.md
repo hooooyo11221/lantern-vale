@@ -28,7 +28,7 @@ Requires Node.js 22+:
 node serve.ts
 ```
 
-Then open [http://localhost:8080](http://localhost:8080) in a modern desktop browser. Composed viewpoint presets are available at `?shot=1`, `?shot=2`, `?shot=3`, and `?shot=4`.
+Then open [http://localhost:8080](http://localhost:8080) in a modern desktop browser. Composed viewpoint presets are available at `?shot=1` through `?shot=7`.
 
 ## Packaging the Entry
 
