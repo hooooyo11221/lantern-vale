@@ -9,12 +9,20 @@ import {
   getTerrainNormal,
 } from './terrain.js';
 
-export function createHud({ onStartGame, onToggleMute, onMapToggle }) {
+export function createHud({
+  onStartGame,
+  onToggleMute,
+  onMapToggle,
+  onTouchMove,
+  onTouchJump,
+  onTouchMount,
+}) {
   const wd = buildWorldData();
 
   // DOM references
   const elCanvas = document.getElementById('game-canvas');
   const elTitle = document.getElementById('title-overlay');
+  const elTitleFirstDelivery = document.getElementById('title-first-delivery');
   const elStartBtn = document.getElementById('start-btn');
   const elHud = document.getElementById('hud');
   const elQuestTitle = document.getElementById('quest-title');
@@ -40,6 +48,12 @@ export function createHud({ onStartGame, onToggleMute, onMapToggle }) {
   const elFinaleOverlay = document.getElementById('finale-overlay');
   const elFinaleStats = document.getElementById('finale-stats');
   const elFinaleContinue = document.getElementById('finale-continue-btn');
+  const elTouchJoystick = document.getElementById('touch-joystick');
+  const elTouchKnob = document.getElementById('touch-joystick-knob');
+  const elTouchJumpBtn = document.getElementById('touch-jump-btn');
+  const elTouchMountBtn = document.getElementById('touch-mount-btn');
+  const elTouchMountLabel = document.getElementById('touch-mount-label');
+  const elTouchMapBtn = document.getElementById('touch-map-btn');
 
   let worldMapOpen = false;
   let toastTimer = 0;
@@ -691,8 +705,117 @@ export function createHud({ onStartGame, onToggleMute, onMapToggle }) {
     elFinaleOverlay.classList.add('visible');
   }
 
+  // ---- Touch Device Detection, Virtual Joystick & Touch Action Buttons ----
+  let joyPointerId = null;
+
+  function activateTouchUi() {
+    if (!document.body.classList.contains('shot-mode')) {
+      document.body.classList.add('touch-active');
+    }
+  }
+  window.addEventListener('touchstart', activateTouchUi, { passive: true, once: true });
+
+  function resetTouchJoystick() {
+    joyPointerId = null;
+    if (elTouchJoystick) {
+      elTouchJoystick.classList.remove('active', 'sprinting');
+    }
+    if (elTouchKnob) {
+      elTouchKnob.style.transform = 'translate(-50%, -50%)';
+    }
+    onTouchMove?.(0, 0);
+  }
+
+  function updateTouchJoystick(clientX, clientY) {
+    if (!elTouchJoystick || !elTouchKnob) return;
+    const rect = elTouchJoystick.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * 0.5;
+    const knobRadius = (elTouchKnob.offsetWidth || 48) * 0.5;
+    const maxRadius = Math.max(16, rect.width * 0.5 - knobRadius - 3);
+    let dx = clientX - cx;
+    let dy = clientY - cy;
+    const dist = Math.hypot(dx, dy);
+    if (dist > maxRadius) {
+      dx = (dx / dist) * maxRadius;
+      dy = (dy / dist) * maxRadius;
+    }
+    elTouchKnob.style.transform = `translate(-50%, -50%) translate3d(${dx.toFixed(1)}px, ${dy.toFixed(1)}px, 0)`;
+    const nx = dx / maxRadius;
+    const ny = -dy / maxRadius;
+    const mag = Math.hypot(nx, ny);
+    elTouchJoystick.classList.toggle('sprinting', mag >= 0.9);
+    onTouchMove?.(nx, ny);
+  }
+
+  if (elTouchJoystick) {
+    elTouchJoystick.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.pointerType === 'touch') activateTouchUi();
+      if (joyPointerId !== null) return;
+      joyPointerId = e.pointerId;
+      try {
+        elTouchJoystick.setPointerCapture?.(e.pointerId);
+      } catch {}
+      elTouchJoystick.classList.add('active');
+      updateTouchJoystick(e.clientX, e.clientY);
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (joyPointerId === null || e.pointerId !== joyPointerId) return;
+      updateTouchJoystick(e.clientX, e.clientY);
+    });
+
+    const handleJoyEnd = (e) => {
+      if (joyPointerId !== null && e.pointerId === joyPointerId) {
+        resetTouchJoystick();
+      }
+    };
+    window.addEventListener('pointerup', handleJoyEnd);
+    window.addEventListener('pointercancel', handleJoyEnd);
+    window.addEventListener('blur', resetTouchJoystick);
+  }
+
+  function bindTouchAction(btn, onPress) {
+    if (!btn) return;
+    btn.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.pointerType === 'touch') activateTouchUi();
+      btn.classList.add('pressed');
+      try {
+        btn.setPointerCapture?.(e.pointerId);
+      } catch {}
+      onPress();
+    });
+    const clearPressed = () => btn.classList.remove('pressed');
+    btn.addEventListener('pointerup', clearPressed);
+    btn.addEventListener('pointercancel', clearPressed);
+    btn.addEventListener('lostpointercapture', clearPressed);
+  }
+
+  bindTouchAction(elTouchJumpBtn, () => onTouchJump?.());
+  bindTouchAction(elTouchMountBtn, () => onTouchMount?.());
+  bindTouchAction(elTouchMapBtn, () => {
+    if (elHud.classList.contains('visible')) toggleWorldMap();
+  });
+
+  function setTitleFirstDelivery(playerState, questState) {
+    if (!elTitleFirstDelivery || !playerState || !questState || questState.finished) return;
+    const dist = Math.round(
+      Math.hypot(playerState.pos.x - questState.destination.x, playerState.pos.z - questState.destination.z)
+    );
+    elTitleFirstDelivery.textContent = `First delivery: ${questState.destination.name} · ${dist}m`;
+    if (elQuestDist) elQuestDist.textContent = `${dist} m`;
+  }
+
   function setWorldMapOpen(open) {
     worldMapOpen = open;
+    if (open) {
+      resetTouchJoystick();
+      elTouchMapBtn?.classList.remove('pressed');
+    }
     elWorldMapOverlay.classList.toggle('visible', open);
     elWorldMapOverlay.style.display = open ? 'flex' : 'none';
     document.body.classList.toggle('map-open', open);
@@ -763,13 +886,24 @@ export function createHud({ onStartGame, onToggleMute, onMapToggle }) {
 
     // Contextual mount/dismount badge
     if (playerState.mounted) {
-      elMountHint.textContent = 'Riding Horse · Shift Gallop · E Dismount';
+      elMountHint.textContent = 'Riding Horse · Shift Gallop · F Dismount';
       elMountHint.classList.add('visible');
     } else if (playerState.nearHorse) {
-      elMountHint.textContent = 'Press E to mount your horse';
+      elMountHint.textContent = 'Press F to mount your horse';
       elMountHint.classList.add('visible');
     } else {
       elMountHint.classList.remove('visible');
+    }
+
+    // Touch Mount/Dismount button label & visual state
+    if (elTouchMountBtn && elTouchMountLabel) {
+      const nextLabel = playerState.mounted ? 'Dismount' : 'Mount';
+      if (elTouchMountLabel.textContent !== nextLabel) {
+        elTouchMountLabel.textContent = nextLabel;
+      }
+      elTouchMountBtn.classList.toggle('is-mounted', playerState.mounted);
+      elTouchMountBtn.classList.toggle('can-mount', !playerState.mounted && playerState.nearHorse);
+      elTouchMountBtn.classList.toggle('is-far', !playerState.mounted && !playerState.nearHorse);
     }
 
     // Toasts & banners decay
@@ -791,6 +925,7 @@ export function createHud({ onStartGame, onToggleMute, onMapToggle }) {
 
   return {
     hideTitleOverlay,
+    setTitleFirstDelivery,
     setWorldMapOpen,
     toggleWorldMap,
     isWorldMapOpen: () => worldMapOpen,

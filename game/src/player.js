@@ -56,10 +56,12 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
 
   const keys = new Set();
   let dragging = false;
+  let dragPointerId = null;
   let lastMouseX = 0;
   let lastMouseY = 0;
   let inputEnabled = false;
-  let justToggledMount = false;
+  let touchMoveX = 0;
+  let touchMoveY = 0;
   const MOUNT_RADIUS = 7.5;
 
   function setInputEnabled(enabled) {
@@ -67,11 +69,33 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     if (!enabled) {
       keys.clear();
       dragging = false;
-      justToggledMount = false;
+      dragPointerId = null;
+      touchMoveX = 0;
+      touchMoveY = 0;
     }
   }
 
+  function setTouchMove(x, y) {
+    if (!inputEnabled) {
+      touchMoveX = 0;
+      touchMoveY = 0;
+      return;
+    }
+    touchMoveX = clamp(x, -1, 1);
+    touchMoveY = clamp(y, -1, 1);
+  }
+
+  function tryJump() {
+    if (!inputEnabled || !state.grounded) return false;
+    state.vy = state.mounted ? 11.2 : 10.6;
+    state.grounded = false;
+    state.squash = 1.18;
+    audio?.playStep(state.mounted);
+    return true;
+  }
+
   function tryToggleMount() {
+    if (!inputEnabled) return false;
     if (state.mounted) {
       // Dismount slightly to the left side of the horse
       state.mounted = false;
@@ -111,27 +135,13 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(code)) {
       e.preventDefault();
     }
-    if (code === 'KeyE' || keyLower === 'e') {
-      if (justToggledMount) return;
-      if (!e.repeat) {
-        const dHorse = Math.hypot(state.pos.x - state.horsePos.x, state.pos.z - state.horsePos.z);
-        if (state.mounted || dHorse < MOUNT_RADIUS) {
-          justToggledMount = true;
-          tryToggleMount();
-          return;
-        }
-      }
-    }
     if (!e.repeat) {
-      if (code === 'KeyF') {
+      if (code === 'KeyF' || keyLower === 'f') {
         tryToggleMount();
         return;
       }
-      if (code === 'Space' && state.grounded) {
-        state.vy = state.mounted ? 11.2 : 10.6;
-        state.grounded = false;
-        state.squash = 1.18;
-        audio?.playStep(state.mounted);
+      if (code === 'Space') {
+        tryJump();
       }
     }
     keys.add(code);
@@ -139,21 +149,23 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
 
   window.addEventListener('keyup', (e) => {
     keys.delete(e.code);
-    if (e.code === 'KeyE' || (e.key || '').toLowerCase() === 'e') {
-      justToggledMount = false;
-    }
   });
 
   domElement.addEventListener('pointerdown', (e) => {
-    if (!inputEnabled || e.button !== 0) return;
+    if (!inputEnabled) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (dragging) return;
     dragging = true;
+    dragPointerId = e.pointerId;
     lastMouseX = e.clientX;
     lastMouseY = e.clientY;
-    domElement.setPointerCapture?.(e.pointerId);
+    try {
+      domElement.setPointerCapture?.(e.pointerId);
+    } catch {}
   });
 
   window.addEventListener('pointermove', (e) => {
-    if (!dragging || !inputEnabled) return;
+    if (!dragging || !inputEnabled || e.pointerId !== dragPointerId) return;
     const dx = e.clientX - lastMouseX;
     const dy = e.clientY - lastMouseY;
     lastMouseX = e.clientX;
@@ -162,9 +174,14 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     state.targetCamPitch = clamp(state.targetCamPitch + dy * 0.0046, 0.06, 1.08);
   });
 
-  window.addEventListener('pointerup', () => {
-    dragging = false;
-  });
+  const endDrag = (e) => {
+    if (dragPointerId !== null && e.pointerId === dragPointerId) {
+      dragging = false;
+      dragPointerId = null;
+    }
+  };
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
 
   domElement.addEventListener(
     'wheel',
@@ -195,7 +212,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     state.waterHintCooldown = Math.max(0, state.waterHintCooldown - dt);
     state.boundHintCooldown = Math.max(0, state.boundHintCooldown - dt);
 
-    // Camera keyboard turning (Q/E when not mounting, plus Left/Right arrows)
+    // Camera keyboard turning (Q/E and Left/Right arrows)
     const camTurnSpeed = 1.85;
     if (inputEnabled) {
       if (keys.has('KeyQ') || keys.has('ArrowLeft')) state.targetCamYaw += camTurnSpeed * dt;
@@ -210,16 +227,33 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     state.camPitch += (state.targetCamPitch - state.camPitch) * camEase;
     state.camDist += (state.targetCamDist - state.camDist) * camEase;
 
-    // Movement input relative to camera forward/right on XZ plane
+    // Movement input relative to camera forward/right on XZ plane (keyboard or analogue touch joystick)
     let moveForward = 0;
     let moveRight = 0;
+    let moveMag = 0;
+    let touchSprint = false;
     if (inputEnabled) {
-      if (keys.has('KeyW')) moveForward += 1;
-      if (keys.has('KeyS')) moveForward -= 1;
-      if (keys.has('KeyD')) moveRight += 1;
-      if (keys.has('KeyA')) moveRight -= 1;
+      const kbForward = (keys.has('KeyW') ? 1 : 0) - (keys.has('KeyS') ? 1 : 0);
+      const kbRight = (keys.has('KeyD') ? 1 : 0) - (keys.has('KeyA') ? 1 : 0);
+      const kbLen = Math.hypot(kbForward, kbRight);
+      if (kbLen > 0) {
+        moveForward = kbForward / kbLen;
+        moveRight = kbRight / kbLen;
+        moveMag = 1;
+      } else {
+        const rawMag = Math.hypot(touchMoveX, touchMoveY);
+        const deadzone = 0.08;
+        if (rawMag > deadzone) {
+          const clampedMag = Math.min(1, rawMag);
+          const scaledMag = (clampedMag - deadzone) / (1 - deadzone);
+          moveRight = (touchMoveX / rawMag) * scaledMag;
+          moveForward = (touchMoveY / rawMag) * scaledMag;
+          moveMag = scaledMag;
+          touchSprint = clampedMag >= 0.9;
+        }
+      }
     }
-    const hasInput = moveForward !== 0 || moveRight !== 0;
+    const hasInput = moveMag > 0.001;
 
     // Camera forward vector on XZ: camera sits at +sin(camYaw), +cos(camYaw) from target,
     // so looking forward from camera is (-sin(camYaw), -cos(camYaw))
@@ -231,13 +265,13 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     let wishX = fwdX * moveForward + rightX * moveRight;
     let wishZ = fwdZ * moveForward + rightZ * moveRight;
     const wishLen = Math.hypot(wishX, wishZ);
-    if (wishLen > 0.001) {
+    if (wishLen > 1) {
       wishX /= wishLen;
       wishZ /= wishLen;
     }
 
     // Stamina & sprint speed
-    const wantsSprint = inputEnabled && (keys.has('ShiftLeft') || keys.has('ShiftRight')) && hasInput;
+    const wantsSprint = inputEnabled && (keys.has('ShiftLeft') || keys.has('ShiftRight') || touchSprint) && hasInput;
     if (wantsSprint && state.stamina > 0.04) {
       state.sprinting = true;
       state.stamina = Math.max(0, state.stamina - dt * (state.mounted ? 0.16 : 0.24));
@@ -456,5 +490,5 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     syncCharacterTransforms(0.016, 1.2, false);
   }
 
-  return { state, setInputEnabled, update, setPose, tryToggleMount };
+  return { state, setInputEnabled, setTouchMove, tryJump, update, setPose, tryToggleMount };
 }

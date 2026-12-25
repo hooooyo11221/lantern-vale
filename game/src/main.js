@@ -108,7 +108,7 @@ function boot() {
       gameStarted = true;
       audio.start();
       player.setInputEnabled(true);
-      hud.showToast('Follow the golden road across Stone Bridge to Meadow Farm — press E near your horse to ride!', 5.0);
+      hud.showToast('Follow the golden road across Stone Bridge to Meadow Farm — press F near your horse to ride!', 5.0);
     },
     onToggleMute: () => {
       const m = audio.toggleMute();
@@ -116,6 +116,15 @@ function boot() {
     },
     onMapToggle: (open) => {
       if (!shot && gameStarted) player?.setInputEnabled(!open);
+    },
+    onTouchMove: (x, y) => {
+      player?.setTouchMove(x, y);
+    },
+    onTouchJump: () => {
+      if (gameStarted && !hud.isWorldMapOpen()) player?.tryJump();
+    },
+    onTouchMount: () => {
+      if (gameStarted && !hud.isWorldMapOpen()) player?.tryToggleMount();
     },
   });
 
@@ -128,6 +137,7 @@ function boot() {
     onToast: (msg, dur) => hud.showToast(msg, dur),
     audio,
   });
+  hud.setTitleFirstDelivery(player.state, quests.state);
 
   // Start WebAudio cleanly on first user interaction once started
   const wakeAudio = () => {
