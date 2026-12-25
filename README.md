@@ -13,9 +13,10 @@
 - **Mouse Wheel** — Zoom in and out
 - **Shift** — Sprint on foot or gallop on horseback (uses stamina)
 - **Space** — Jump
-- **E** — Mount or dismount your horse when standing nearby
+- **F** — Mount or dismount your horse when standing nearby
 - **M** — Toggle the full-screen parchment world map (**Esc** closes)
 - **N** — Mute or unmute procedural sound and music
+- **Touch Controls** — On phones and tablets, use the bottom-left virtual joystick to move (push fully to sprint/gallop), drag anywhere else to orbit the camera, and tap the bottom-right buttons to **Jump**, **Mount / Dismount**, or open the **Map**
 
 Follow the golden route on your minimap, compass ribbon, and sky beacons to complete all five deliveries, gather 40 glowing fireflies scattered across the valley, and discover hidden viewpoints.
 
