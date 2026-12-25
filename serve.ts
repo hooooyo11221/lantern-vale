@@ -1,7 +1,7 @@
 // Tiny static HTTP server for Lantern Vale (game/ folder on port 8080, Node standard library only)
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { dirname, extname, join, resolve } from 'node:path';
+import path, { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT_DIR = dirname(fileURLToPath(import.meta.url));
@@ -24,7 +24,7 @@ const server = createServer((req, res) => {
   const relPath = decodeURIComponent(urlPath === '/' ? '/index.html' : urlPath).replace(/^\/+/, '');
   const fullPath = resolve(GAME_DIR, relPath);
 
-  if (fullPath !== GAME_DIR && !fullPath.startsWith(`${GAME_DIR}/`)) {
+  if (fullPath !== GAME_DIR && !fullPath.startsWith(GAME_DIR + path.sep)) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
     res.end('Forbidden');
     return;
