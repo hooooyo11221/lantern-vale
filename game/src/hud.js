@@ -244,12 +244,139 @@ export function createHud({
     ctx.restore();
   }
 
+  // Preferred minimap label anchor offsets that naturally fan outward from the central valley
+  const MINIMAP_LABEL_PREFS = {
+    village: [-8, 17],
+    bridge: [-4, -12],
+    farm: [8, 17],
+    windmill: [10, 16],
+    shrine: [0, 17],
+    lighthouse: [-14, 16],
+    harbour: [0, -12],
+  };
+
+  function rectOverlapArea(a, b) {
+    const ox = Math.min(a.x2, b.x2) - Math.max(a.x1, b.x1);
+    if (ox <= 0) return 0;
+    const oy = Math.min(a.y2, b.y2) - Math.max(a.y1, b.y1);
+    return oy > 0 ? ox * oy : 0;
+  }
+
+  function circleOverflowPenalty(box, half, safeR) {
+    const corners = [
+      [box.x1, box.y1],
+      [box.x2, box.y1],
+      [box.x1, box.y2],
+      [box.x2, box.y2],
+    ];
+    let penalty = 0;
+    for (let i = 0; i < corners.length; i++) {
+      const dist = Math.hypot(corners[i][0] - half, corners[i][1] - half);
+      if (dist > safeR) penalty += dist - safeR;
+    }
+    return penalty;
+  }
+
+  // Deterministic collision-free label placement inside the circular minimap rim
+  function placeMinimapLabels(ctx, visibleLandmarks, occupiedBoxes, routePointsPx, half, size) {
+    const safeR = half - 8;
+    const placements = [];
+
+    // Place active destination first, then landmarks nearest the rim (most constrained)
+    const ordered = [...visibleLandmarks].sort((a, b) => {
+      if (a.isDest !== b.isDest) return a.isDest ? -1 : 1;
+      return b.distFromCenter - a.distFromCenter;
+    });
+
+    for (let i = 0; i < ordered.length; i++) {
+      const item = ordered[i];
+      const { lm, lx, ly, isDest } = item;
+      const lw = ctx.measureText(lm.shortName).width;
+      const halfBoxW = lw * 0.5 + 3;
+      const pref = MINIMAP_LABEL_PREFS[lm.id] || [0, 17];
+
+      // Vector nudging label gently inward toward minimap center for rim-adjacent landmarks
+      const toCenterX = half - lx;
+      const toCenterY = half - ly;
+      const toCenterLen = Math.hypot(toCenterX, toCenterY) || 1;
+      const inwardX = (toCenterX / toCenterLen) * 19;
+      const inwardY = (toCenterY / toCenterLen) * 17;
+
+      const candidateOffsets = [
+        pref,
+        [0, 17],
+        [0, -12],
+        [lw * 0.5 + 11, 4],
+        [-(lw * 0.5 + 11), 4],
+        [-lw * 0.36, 17],
+        [lw * 0.36, 17],
+        [-lw * 0.36, -12],
+        [lw * 0.36, -12],
+        [inwardX, inwardY + 4],
+        [0, 25],
+        [0, -21],
+      ];
+
+      let best = null;
+      for (let c = 0; c < candidateOffsets.length; c++) {
+        const rawX = lx + candidateOffsets[c][0];
+        const rawY = ly + candidateOffsets[c][1];
+
+        // Clamp baseline vertically inside circle, then horizontally inside the chord width
+        const cy = Math.max(half - safeR + 12, Math.min(half + safeR - 4, rawY));
+        const maxYDist = Math.max(Math.abs(cy - 11 - half), Math.abs(cy + 3 - half));
+        const chordHalf = Math.sqrt(Math.max(0, safeR * safeR - maxYDist * maxYDist));
+        let cx = rawX;
+        if (chordHalf > halfBoxW) {
+          cx = Math.max(half - chordHalf + halfBoxW, Math.min(half + chordHalf - halfBoxW, rawX));
+        } else {
+          cx = half;
+        }
+
+        const box = { x1: cx - halfBoxW, y1: cy - 11, x2: cx + halfBoxW, y2: cy + 3 };
+        let overlapSum = 0;
+        for (let b = 0; b < occupiedBoxes.length; b++) {
+          overlapSum += rectOverlapArea(box, occupiedBoxes[b]);
+        }
+
+        const rimOverflow = circleOverflowPenalty(box, half, safeR);
+
+        // Mild penalty for sitting on top of the active golden quest line
+        let routeHits = 0;
+        for (let r = 0; r < routePointsPx.length; r++) {
+          const rx = routePointsPx[r][0];
+          const ry = routePointsPx[r][1];
+          if (rx >= box.x1 && rx <= box.x2 && ry >= box.y1 && ry <= box.y2) {
+            routeHits++;
+          }
+        }
+
+        const anchorDist = Math.hypot(cx - lx, (cy - 4) - ly);
+        const score = overlapSum * 120 + rimOverflow * 240 + routeHits * 7 + anchorDist * 0.22 + c * 1.1;
+        if (!best || score < best.score) {
+          best = { lm, lx, ly, cx, cy, isDest, box, score };
+        }
+      }
+
+      if (best) {
+        occupiedBoxes.push({
+          x1: best.box.x1 - 2,
+          y1: best.box.y1 - 2,
+          x2: best.box.x2 + 2,
+          y2: best.box.y2 + 2,
+        });
+        placements.push(best);
+      }
+    }
+    return placements;
+  }
+
   function drawMinimap(playerState, questState, time) {
     const ctx = elMinimapCanvas.getContext('2d');
     const size = elMinimapCanvas.width;
     const half = size * 0.5;
-    // Show ~590 world units across the circular minimap so active routes & destination stay comfortably inside
-    const viewWorldRadius = 295;
+    // Show ~650 world units across the circular minimap so active routes & destination stay comfortably inside
+    const viewWorldRadius = 325;
     const pxPerWorld = half / viewWorldRadius;
 
     ctx.clearRect(0, 0, size, size);
@@ -271,63 +398,72 @@ export function createHud({
     const drawW = WORLD_SIZE * pxPerWorld;
     ctx.drawImage(bakedTerrain, originX, originY, drawW, drawW);
 
-    // Golden quest route line with soft outer glow & high-contrast border (drawn underneath landmark labels)
+    // Layer 1: Golden quest route line with soft outer glow & high-contrast border
+    const routePointsPx = [];
     if (questState.activeRoute.length > 1 && !questState.finished) {
       ctx.save();
       ctx.beginPath();
       questState.activeRoute.forEach(([rx, rz], i) => {
         const [mx, my] = toMini(rx, rz);
+        routePointsPx.push([mx, my]);
         if (i === 0) ctx.moveTo(mx, my);
         else ctx.lineTo(mx, my);
       });
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.strokeStyle = 'rgba(255, 206, 72, 0.42)';
-      ctx.lineWidth = 12;
+      ctx.lineWidth = 11.5;
       ctx.stroke();
-      ctx.strokeStyle = 'rgba(46, 24, 9, 0.88)';
-      ctx.lineWidth = 7.4;
+      ctx.strokeStyle = 'rgba(42, 22, 9, 0.9)';
+      ctx.lineWidth = 7.0;
       ctx.stroke();
       ctx.strokeStyle = '#ffdc64';
-      ctx.lineWidth = 4.6;
+      ctx.lineWidth = 4.2;
       ctx.stroke();
-      ctx.strokeStyle = '#fff7d4';
+      ctx.setLineDash([5, 5]);
+      ctx.lineDashOffset = -time * 14;
+      ctx.strokeStyle = '#fff8dc';
       ctx.lineWidth = 1.6;
       ctx.stroke();
       ctx.restore();
 
-      // Clear double-ring pulsing destination halo (drawn under icons & labels)
+      // Layer 2: Double-ring pulsing destination halo (drawn under icons & labels)
       const [dx, dy] = toMini(questState.destination.x, questState.destination.z);
       const pulsePhase = 0.5 + 0.5 * Math.sin(time * 4.0);
-      const outerR = 12.5 + pulsePhase * 5.5;
+      const outerR = 12.5 + pulsePhase * 5.2;
       ctx.beginPath();
       ctx.arc(dx, dy, outerR, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255, 214, 90, ${(0.22 - pulsePhase * 0.08).toFixed(2)})`;
+      ctx.fillStyle = `rgba(255, 214, 90, ${(0.24 - pulsePhase * 0.08).toFixed(2)})`;
       ctx.fill();
-      ctx.strokeStyle = `rgba(255, 232, 130, ${(0.92 - pulsePhase * 0.25).toFixed(2)})`;
-      ctx.lineWidth = 2.8;
+      ctx.strokeStyle = `rgba(255, 234, 136, ${(0.92 - pulsePhase * 0.25).toFixed(2)})`;
+      ctx.lineWidth = 2.6;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(dx, dy, 9.5, 0, Math.PI * 2);
-      ctx.strokeStyle = '#fff4c4';
-      ctx.lineWidth = 1.6;
+      ctx.arc(dx, dy, 9.4, 0, Math.PI * 2);
+      ctx.strokeStyle = '#fff5c8';
+      ctx.lineWidth = 1.5;
       ctx.stroke();
     }
 
-    // Landmarks with icons & crisp tiny labels
-    ctx.font = '700 12px system-ui, -apple-system, sans-serif';
-    ctx.textAlign = 'center';
+    // Seed occupied bounding boxes: player arrow, bezel badges, horse dot & all visible landmark icons
+    const occupiedBoxes = [
+      { x1: half - 13, y1: half - 13, x2: half + 13, y2: half + 13 }, // Center player arrow
+      { x1: half - 18, y1: 0, x2: half + 18, y2: 18 },               // Top 'N' rim badge
+      { x1: half - 46, y1: size - 19, x2: half + 46, y2: size },     // Bottom 'M · World Map' badge
+    ];
+
+    // Layer 3: All visible landmark icons
+    const visibleLandmarks = [];
     for (const lm of LANDMARKS) {
       const [lx, ly] = toMini(lm.x, lm.z);
-      if (Math.hypot(lx - half, ly - half) > half - 10) continue;
+      const distFromCenter = Math.hypot(lx - half, ly - half);
+      if (distFromCenter > half - 10) continue;
       const isDest = !questState.finished && questState.destination.id === lm.id;
-      drawLandmarkIcon(ctx, lm, lx, ly, 0.95, isDest);
-      ctx.lineWidth = 3.6;
-      ctx.strokeStyle = 'rgba(28, 18, 13, 0.9)';
-      ctx.strokeText(lm.shortName, lx, ly + 17);
-      ctx.fillStyle = isDest ? '#ffe484' : '#fff5e0';
-      ctx.fillText(lm.shortName, lx, ly + 17);
+      drawLandmarkIcon(ctx, lm, lx, ly, isDest ? 1.05 : 0.94, isDest);
+      const pad = isDest ? 10 : 8.5;
+      occupiedBoxes.push({ x1: lx - pad, y1: ly - pad, x2: lx + pad, y2: ly + pad });
+      visibleLandmarks.push({ lm, lx, ly, isDest, distFromCenter });
     }
 
     // Horse waiting dot (when dismounted)
@@ -341,11 +477,31 @@ export function createHud({
         ctx.lineWidth = 1.6;
         ctx.strokeStyle = '#fff5dc';
         ctx.stroke();
+        occupiedBoxes.push({ x1: hx - 7, y1: hy - 7, x2: hx + 7, y2: hy + 7 });
       }
     }
 
-    // Player directional arrow at center
-    drawPlayerArrow(ctx, half, half, playerState.yaw, 8.2);
+    // Layer 4: Player directional arrow at center with subtle halo so heading reads instantly
+    ctx.beginPath();
+    ctx.arc(half, half, 11, 0, Math.PI * 2);
+    ctx.fillStyle = 'rgba(34, 20, 12, 0.28)';
+    ctx.fill();
+    drawPlayerArrow(ctx, half, half, playerState.yaw, 8.4);
+
+    // Layer 5: Collision-avoided, rim-clamped landmark labels drawn crisp & unobstructed on top
+    ctx.font = '700 12px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    const placedLabels = placeMinimapLabels(ctx, visibleLandmarks, occupiedBoxes, routePointsPx, half, size);
+    for (let i = 0; i < placedLabels.length; i++) {
+      const pl = placedLabels[i];
+      ctx.lineWidth = 3.8;
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = 'rgba(24, 15, 10, 0.94)';
+      ctx.strokeText(pl.lm.shortName, pl.cx, pl.cy);
+      ctx.fillStyle = pl.isDest ? '#ffe688' : '#fff6e2';
+      ctx.fillText(pl.lm.shortName, pl.cx, pl.cy);
+    }
+
     ctx.restore();
   }
 
@@ -460,38 +616,34 @@ export function createHud({
       ctx.stroke();
     }
 
-    // All 7 landmarks with crisp icons & clear parchment nameplates
+    // All 7 landmarks with crisp icons first, then collision-free clamped parchment nameplates
     const labelOffsets = {
-      village: [-10, 24],
-      bridge: [0, -20],
-      farm: [14, 24],
-      windmill: [26, 20],
-      shrine: [0, -22],
-      lighthouse: [-12, -22],
-      harbour: [-12, 24],
+      village: [-12, 26],
+      bridge: [0, -22],
+      farm: [14, 26],
+      windmill: [30, 22],
+      shrine: [0, -24],
+      lighthouse: [-18, -24],
+      harbour: [-12, 26],
     };
-    ctx.font = `700 ${Math.round(13.5 * dpr)}px Georgia, serif`;
-    ctx.textAlign = 'center';
+    const [px, py] = toMap(playerState.pos.x, playerState.pos.z);
+
+    // Reserve UI badge zones, landmark icon boxes & player marker so world map labels never collide
+    const worldOccupied = [
+      { x1: 0, y1: 0, x2: Math.min(W * 0.34, 330 * dpr), y2: 195 * dpr }, // Top-left quest card overlay area
+      { x1: W * 0.5 - 125 * dpr, y1: 0, x2: W * 0.5 + 125 * dpr, y2: 52 * dpr }, // Map header badge
+      { x1: W - 115 * dpr, y1: H - 115 * dpr, x2: W, y2: H }, // Bottom-right compass rose
+      { x1: 0, y1: H - 54 * dpr, x2: 330 * dpr, y2: H }, // Bottom-left legend bar
+      { x1: px - 16 * dpr, y1: py - 16 * dpr, x2: px + 16 * dpr, y2: py + 16 * dpr }, // Player arrow
+    ];
+
+    const worldLmItems = [];
     for (const lm of LANDMARKS) {
       const [mx, my] = toMap(lm.x, lm.z);
       const isDest = !questState.finished && questState.destination.id === lm.id;
-      drawLandmarkIcon(ctx, lm, mx, my, 1.35 * dpr, isDest);
-
-      const [ox, oy] = labelOffsets[lm.id] || [0, 22];
-      const tx = mx + ox * dpr;
-      const ty = my + oy * dpr;
-      const textW = ctx.measureText(lm.name).width + 14 * dpr;
-      const boxH = 22 * dpr;
-      ctx.fillStyle = isDest ? 'rgba(66, 38, 16, 0.92)' : 'rgba(42, 30, 22, 0.85)';
-      ctx.strokeStyle = isDest ? '#ffd866' : 'rgba(235, 204, 152, 0.65)';
-      ctx.lineWidth = 1.4 * dpr;
-      ctx.beginPath();
-      ctx.roundRect(tx - textW * 0.5, ty - boxH * 0.72, textW, boxH, 6 * dpr);
-      ctx.fill();
-      ctx.stroke();
-
-      ctx.fillStyle = isDest ? '#ffe894' : '#fdf1d6';
-      ctx.fillText(lm.name, tx, ty + 1 * dpr);
+      drawLandmarkIcon(ctx, lm, mx, my, (isDest ? 1.45 : 1.35) * dpr, isDest);
+      worldOccupied.push({ x1: mx - 13 * dpr, y1: my - 13 * dpr, x2: mx + 13 * dpr, y2: my + 13 * dpr });
+      worldLmItems.push({ lm, mx, my, isDest });
     }
 
     // Horse waiting marker
@@ -507,12 +659,78 @@ export function createHud({
     }
 
     // Player marker with glow ring
-    const [px, py] = toMap(playerState.pos.x, playerState.pos.z);
     ctx.beginPath();
     ctx.arc(px, py, 12 * dpr, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 240, 185, 0.25)';
+    ctx.fillStyle = 'rgba(255, 240, 185, 0.28)';
     ctx.fill();
     drawPlayerArrow(ctx, px, py, playerState.yaw, 10.5 * dpr);
+
+    // Place parchment nameplates with collision avoidance & canvas-edge clamping
+    ctx.font = `700 ${Math.round(13.5 * dpr)}px Georgia, serif`;
+    ctx.textAlign = 'center';
+    const margin = 12 * dpr;
+    const boxH = 22 * dpr;
+    const sortedWorldLms = [...worldLmItems].sort((a, b) => (a.isDest === b.isDest ? 0 : a.isDest ? -1 : 1));
+    for (const item of sortedWorldLms) {
+      const { lm, mx, my, isDest } = item;
+      const textW = ctx.measureText(lm.name).width + 14 * dpr;
+      const pref = labelOffsets[lm.id] || [0, 24];
+      const candidates = [
+        pref,
+        [0, 26],
+        [0, -24],
+        [textW / (2 * dpr) + 16, 4],
+        [-(textW / (2 * dpr) + 16), 4],
+        [-20, 26],
+        [20, 26],
+        [-20, -24],
+        [20, -24],
+      ];
+
+      let best = null;
+      for (let c = 0; c < candidates.length; c++) {
+        const tx = Math.max(
+          margin + textW * 0.5,
+          Math.min(W - margin - textW * 0.5, mx + candidates[c][0] * dpr)
+        );
+        const ty = Math.max(
+          margin + boxH * 0.8,
+          Math.min(H - margin - boxH * 0.4, my + candidates[c][1] * dpr)
+        );
+        const box = {
+          x1: tx - textW * 0.5,
+          y1: ty - boxH * 0.72,
+          x2: tx + textW * 0.5,
+          y2: ty + boxH * 0.28,
+        };
+        let overlap = 0;
+        for (let b = 0; b < worldOccupied.length; b++) {
+          overlap += rectOverlapArea(box, worldOccupied[b]);
+        }
+        const score = overlap * 10 + c * 4;
+        if (!best || score < best.score) {
+          best = { tx, ty, box, score };
+        }
+      }
+
+      worldOccupied.push({
+        x1: best.box.x1 - 4 * dpr,
+        y1: best.box.y1 - 4 * dpr,
+        x2: best.box.x2 + 4 * dpr,
+        y2: best.box.y2 + 4 * dpr,
+      });
+
+      ctx.fillStyle = isDest ? 'rgba(66, 38, 16, 0.94)' : 'rgba(42, 30, 22, 0.88)';
+      ctx.strokeStyle = isDest ? '#ffd866' : 'rgba(235, 204, 152, 0.7)';
+      ctx.lineWidth = 1.5 * dpr;
+      ctx.beginPath();
+      ctx.roundRect(best.box.x1, best.box.y1, textW, boxH, 6 * dpr);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = isDest ? '#ffe894' : '#fdf1d6';
+      ctx.fillText(lm.name, best.tx, best.ty + 1 * dpr);
+    }
 
     // Decorative Compass Rose in bottom-right corner
     const crX = W - 64 * dpr;

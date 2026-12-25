@@ -1,4 +1,4 @@
-// Procedural instanced nature: pine forests, round trees, rocks, grass, flowers, fences, hay bales, lamp posts
+// Procedural instanced nature: pine forests, multi-lobe round trees, shrubs, rocks, grass tufts, flowers, fences, signposts & lamp posts
 import * as THREE from 'three';
 import { HALF_WORLD, LANDMARKS, PALETTE, WATER_LEVEL } from './config.js';
 import { createRng, fbm2D } from './random.js';
@@ -29,6 +29,34 @@ function isClearOfLandmarks(x, z, extraPad = 0) {
   return true;
 }
 
+// Multi-blade fanned low-poly grass tuft (replaces blocky solitary cones with natural meadow clusters)
+function createGrassTuftGeometry() {
+  const positions = [];
+  const blades = [
+    { angle: 0.1, tilt: 0.24, w: 0.15, h: 0.62, ox: 0.04, oz: 0.0 },
+    { angle: 2.15, tilt: 0.28, w: 0.14, h: 0.54, ox: -0.05, oz: 0.05 },
+    { angle: 4.25, tilt: 0.25, w: 0.13, h: 0.48, ox: -0.02, oz: -0.05 },
+  ];
+  for (let i = 0; i < blades.length; i++) {
+    const b = blades[i];
+    const ca = Math.cos(b.angle);
+    const sa = Math.sin(b.angle);
+    const halfW = b.w;
+    // Perpendicular width axis & outward lean direction
+    const lx = b.ox - sa * halfW;
+    const lz = b.oz + ca * halfW;
+    const rx = b.ox + sa * halfW;
+    const rz = b.oz - ca * halfW;
+    const tx = b.ox + ca * b.tilt;
+    const tz = b.oz + sa * b.tilt;
+    positions.push(lx, 0, lz, rx, 0, rz, tx, b.h, tz);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
+}
+
 // Soft radial glow sprite texture created procedurally on an offscreen canvas
 export function createGlowTexture(innerHex = 'rgba(255, 240, 190, 0.92)', midHex = 'rgba(255, 186, 74, 0.34)') {
   const c = document.createElement('canvas');
@@ -56,7 +84,7 @@ export function createNature(scene) {
 
   // ---- 1. Instanced Pine Trees (trunk + 3 tiered low-poly cones) ----
   const pineData = [];
-  const pinePalette = [0x356747, 0x41784d, 0x56864b, 0x315b46, 0x4b7b51];
+  const pinePalette = [0x3d7550, 0x4b8757, 0x5d9351, 0x396a4f, 0x548858];
 
   // Dense organic scatter across hills, coast forest, and mountain foothills
   for (let attempt = 0; attempt < 6800 && pineData.length < 1850; attempt++) {
@@ -165,9 +193,9 @@ export function createNature(scene) {
     group.add(m);
   }
 
-  // ---- 2. Instanced Round Meadow & Autumn-Tinted Trees ----
+  // ---- 2. Instanced Round Meadow & Autumn-Tinted Trees (3-lobe sculpted canopy) ----
   const roundData = [];
-  const roundPalette = [0x638c3e, 0x83a348, 0xd69a3c, 0xe0ad49, 0xc66a3b, 0x709444];
+  const roundPalette = [0x6c9642, 0x89ab48, 0xe0a23e, 0xebb74e, 0xd46b3b, 0x779e46];
 
   for (let attempt = 0; attempt < 2200 && roundData.length < 420; attempt++) {
     const x = (rng() - 0.5) * 680;
@@ -210,15 +238,18 @@ export function createNature(scene) {
 
   const rTrunkGeo = new THREE.CylinderGeometry(0.28, 0.45, 3.2, 5);
   rTrunkGeo.translate(0, 1.6, 0);
-  const rCrownGeo = new THREE.DodecahedronGeometry(2.55, 0);
-  rCrownGeo.translate(0, 4.6, 0);
-  const rCrown2Geo = new THREE.DodecahedronGeometry(1.75, 0);
-  rCrown2Geo.translate(1.2, 5.2, 0.6);
+  const rCrownGeo = new THREE.DodecahedronGeometry(2.45, 0);
+  rCrownGeo.translate(0, 4.65, 0);
+  const rCrown2Geo = new THREE.DodecahedronGeometry(1.78, 0);
+  rCrown2Geo.translate(1.22, 5.25, 0.62);
+  const rCrown3Geo = new THREE.DodecahedronGeometry(1.52, 0);
+  rCrown3Geo.translate(-1.18, 4.25, -0.68);
 
-  const rLeafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.86 });
+  const rLeafMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.85 });
   const roundTrunks = new THREE.InstancedMesh(rTrunkGeo, trunkMat, roundData.length);
   const roundCrowns1 = new THREE.InstancedMesh(rCrownGeo, rLeafMat, roundData.length);
   const roundCrowns2 = new THREE.InstancedMesh(rCrown2Geo, rLeafMat, roundData.length);
+  const roundCrowns3 = new THREE.InstancedMesh(rCrown3Geo, rLeafMat, roundData.length);
 
   for (let i = 0; i < roundData.length; i++) {
     const t = roundData[i];
@@ -229,13 +260,17 @@ export function createNature(scene) {
     roundTrunks.setMatrixAt(i, dummy.matrix);
     roundCrowns1.setMatrixAt(i, dummy.matrix);
     roundCrowns2.setMatrixAt(i, dummy.matrix);
+    roundCrowns3.setMatrixAt(i, dummy.matrix);
 
     col.setHex(t.color);
     roundCrowns1.setColorAt(i, col);
-    col.offsetHSL(0.015, 0.03, 0.05);
+    col.offsetHSL(0.014, 0.03, 0.055);
     roundCrowns2.setColorAt(i, col);
+    col.setHex(t.color);
+    col.offsetHSL(-0.01, 0.02, -0.04);
+    roundCrowns3.setColorAt(i, col);
   }
-  for (const m of [roundTrunks, roundCrowns1, roundCrowns2]) {
+  for (const m of [roundTrunks, roundCrowns1, roundCrowns2, roundCrowns3]) {
     m.castShadow = true;
     m.receiveShadow = true;
     m.instanceMatrix.needsUpdate = true;
@@ -326,15 +361,19 @@ export function createNature(scene) {
     }
   }
 
-  const grassGeo = new THREE.ConeGeometry(0.52, 1.05, 4);
-  grassGeo.translate(0, 0.5, 0);
-  const grassMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.92 });
+  const grassGeo = createGrassTuftGeometry();
+  const grassMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    flatShading: true,
+    roughness: 0.9,
+    side: THREE.DoubleSide,
+  });
   const grassMesh = new THREE.InstancedMesh(grassGeo, grassMat, grassData.length);
   for (let i = 0; i < grassData.length; i++) {
     const g = grassData[i];
     dummy.position.set(g.x, g.y, g.z);
     dummy.rotation.set(0, g.rotY, 0);
-    dummy.scale.set(g.s, g.s * 0.9, g.s);
+    dummy.scale.set(g.s * 1.15, g.s * 0.95, g.s * 1.15);
     dummy.updateMatrix();
     grassMesh.setMatrixAt(i, dummy.matrix);
     col.setHex(g.color);
@@ -344,6 +383,49 @@ export function createNature(scene) {
   grassMesh.instanceMatrix.needsUpdate = true;
   grassMesh.instanceColor.needsUpdate = true;
   group.add(grassMesh);
+
+  // ---- 4b. Instanced Mid-Layer Shrubs & Autumn Bushes Along Road Verges & Meadows ----
+  const shrubData = [];
+  const shrubPalette = [0x548244, 0x6c9145, 0x899d46, 0xcc7f3d, 0x487442];
+  for (let attempt = 0; attempt < 2200 && shrubData.length < 380; attempt++) {
+    const x = (rng() - 0.5) * 680;
+    const z = (rng() - 0.5) * 680;
+    const h = getTerrainHeight(x, z);
+    if (h < 2.8 || h > 30) continue;
+    const rd = getRoadDistance(x, z);
+    if (rd < 7.0) continue;
+    if (!isClearOfLandmarks(x, z, -3)) continue;
+    if (rd > 26 && rng() > 0.25) continue;
+    shrubData.push({
+      x,
+      y: h - 0.12,
+      z,
+      sx: 0.75 + rng() * 0.72,
+      sy: 0.52 + rng() * 0.42,
+      sz: 0.75 + rng() * 0.72,
+      rotY: rng() * Math.PI * 2,
+      color: shrubPalette[Math.floor(rng() * shrubPalette.length)],
+    });
+  }
+  const shrubGeo = new THREE.DodecahedronGeometry(0.95, 0);
+  shrubGeo.translate(0, 0.55, 0);
+  const shrubMat = new THREE.MeshStandardMaterial({ color: 0xffffff, flatShading: true, roughness: 0.88 });
+  const shrubMesh = new THREE.InstancedMesh(shrubGeo, shrubMat, shrubData.length);
+  for (let i = 0; i < shrubData.length; i++) {
+    const sh = shrubData[i];
+    dummy.position.set(sh.x, sh.y, sh.z);
+    dummy.rotation.set(0, sh.rotY, 0);
+    dummy.scale.set(sh.sx, sh.sy, sh.sz);
+    dummy.updateMatrix();
+    shrubMesh.setMatrixAt(i, dummy.matrix);
+    col.setHex(sh.color);
+    shrubMesh.setColorAt(i, col);
+  }
+  shrubMesh.castShadow = true;
+  shrubMesh.receiveShadow = true;
+  shrubMesh.instanceMatrix.needsUpdate = true;
+  shrubMesh.instanceColor.needsUpdate = true;
+  group.add(shrubMesh);
 
   const flowerGeo = new THREE.OctahedronGeometry(0.24, 0);
   const flowerMat = new THREE.MeshStandardMaterial({
@@ -429,17 +511,107 @@ export function createNature(scene) {
     group.add(bale);
   }
 
+  // ---- 5b. Sculpted Wooden Road Signposts & Stone Road Curbs (No text textures) ----
+  const signpostGroup = new THREE.Group();
+  signpostGroup.name = 'roadSignposts';
+  const signPostMat = new THREE.MeshStandardMaterial({ color: 0x6f4c32, flatShading: true, roughness: 0.9 });
+  const signPlankMat = new THREE.MeshStandardMaterial({ color: 0xc8a472, flatShading: true, roughness: 0.88 });
+  const signCapMat = new THREE.MeshStandardMaterial({ color: 0x423836, flatShading: true, roughness: 0.78 });
+
+  function addWoodenSignpost(x, z, yawA, yawB = null) {
+    const y = getTerrainHeight(x, z);
+    if (y < WATER_LEVEL + 1.0) return;
+    const sp = new THREE.Group();
+    sp.position.set(x, y, z);
+
+    const post = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 3.0, 5), signPostMat);
+    post.position.y = 1.5;
+    post.castShadow = true;
+    sp.add(post);
+
+    const cap = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.24, 5), signCapMat);
+    cap.position.y = 3.1;
+    sp.add(cap);
+
+    const addArrowBoard = (by, yaw) => {
+      const boardGroup = new THREE.Group();
+      boardGroup.position.y = by;
+      boardGroup.rotation.y = yaw;
+      const body = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.3, 0.09), signPlankMat);
+      body.position.x = 0.45;
+      body.castShadow = true;
+      boardGroup.add(body);
+      const tip = new THREE.Mesh(new THREE.ConeGeometry(0.21, 0.34, 4), signPlankMat);
+      tip.rotation.z = -Math.PI * 0.5;
+      tip.scale.set(1, 1, 0.32);
+      tip.position.x = 1.18;
+      boardGroup.add(tip);
+      sp.add(boardGroup);
+    };
+    addArrowBoard(2.45, yawA);
+    if (yawB !== null) addArrowBoard(2.02, yawB);
+
+    signpostGroup.add(sp);
+  }
+
+  // Place sculpted arrow signposts at key junctions (clear of road centers and shot cameras)
+  addWoodenSignpost(-144, 94, -0.7, 2.3);     // Overlook hillside curve toward Village
+  addWoodenSignpost(-68, 34, -0.5, 1.85);     // Village -> Stone Bridge & Harbour fork
+  addWoodenSignpost(37, -18, 0.85, -1.4);     // Bridge -> Farm & Shrine fork
+  addWoodenSignpost(128, 53, -0.55, 2.8);     // Meadow Farm -> Windmill Hill turnoff
+  addWoodenSignpost(208, -131, -0.45, 2.65);  // Northeast Coast Road toward Lighthouse
+  group.add(signpostGroup);
+
+  // Low warm limestone roadside curb stones along scenic coastal & hillside curves (single InstancedMesh)
+  const curbSpots = [];
+  for (const segName of ['overlookToVillage', 'shrineToLighthouse', 'farmToWindmill']) {
+    const pts = wd.sampledRoads[segName];
+    if (!pts) continue;
+    for (let i = 2; i < pts.length - 2; i += 2) {
+      const p = pts[i];
+      const next = pts[Math.min(pts.length - 1, i + 1)];
+      const dx = next[0] - p[0];
+      const dz = next[1] - p[1];
+      const len = Math.hypot(dx, dz) || 1;
+      const nx = -dz / len;
+      const nz = dx / len;
+      const side = segName === 'shrineToLighthouse' ? -1 : 1; // Outer cliff/roadside verge
+      const cx = p[0] + nx * side * 5.6;
+      const cz = p[1] + nz * side * 5.6;
+      const cy = getTerrainHeight(cx, cz);
+      if (cy > WATER_LEVEL + 1.4 && Math.hypot(cx - 5, cz + 15) > 28) {
+        curbSpots.push({ x: cx, y: cy + 0.14, z: cz, rotY: Math.atan2(dx, dz) });
+      }
+    }
+  }
+  const curbGeo = new THREE.BoxGeometry(0.42, 0.42, 1.05);
+  const curbMat = new THREE.MeshStandardMaterial({ color: 0xb0a392, flatShading: true, roughness: 0.94 });
+  const curbMesh = new THREE.InstancedMesh(curbGeo, curbMat, curbSpots.length);
+  for (let i = 0; i < curbSpots.length; i++) {
+    const cb = curbSpots[i];
+    dummy.position.set(cb.x, cb.y, cb.z);
+    dummy.rotation.set(0, cb.rotY, 0);
+    dummy.scale.set(1, 0.85 + (i % 3) * 0.15, 1);
+    dummy.updateMatrix();
+    curbMesh.setMatrixAt(i, dummy.matrix);
+  }
+  curbMesh.castShadow = true;
+  curbMesh.receiveShadow = true;
+  curbMesh.instanceMatrix.needsUpdate = true;
+  group.add(curbMesh);
+
   // ---- 6. Roadside & Village Lamp Posts with Glowing Golden Lanterns ----
   const glowTex = createGlowTexture();
   const lampGroup = new THREE.Group();
   lampGroup.name = 'lampPosts';
-  const ironMat = new THREE.MeshStandardMaterial({ color: 0x2e2c33, flatShading: true, roughness: 0.7, metalness: 0.4 });
+  const ironMat = new THREE.MeshStandardMaterial({ color: 0x323038, flatShading: true, roughness: 0.68, metalness: 0.42 });
+  const lampPlinthMat = new THREE.MeshStandardMaterial({ color: 0x7e756e, flatShading: true, roughness: 0.92 });
   const lanternBulbMat = new THREE.MeshStandardMaterial({
-    color: 0xfff0b8,
-    emissive: PALETTE.lanternGlow,
-    emissiveIntensity: 1.45,
+    color: 0xffe9a3,
+    emissive: 0xffb63e,
+    emissiveIntensity: 1.5,
     flatShading: true,
-    roughness: 0.3,
+    roughness: 0.28,
   });
   const glowSpriteMat = new THREE.SpriteMaterial({
     map: glowTex,
@@ -450,10 +622,13 @@ export function createNature(scene) {
     depthWrite: false,
   });
 
+  const lampFootGeo = new THREE.CylinderGeometry(0.24, 0.32, 0.48, 6);
   const lampPostGeo = new THREE.CylinderGeometry(0.11, 0.16, 4.6, 5);
   const lampArmGeo = new THREE.BoxGeometry(1.15, 0.12, 0.12);
-  const lampGlobeGeo = new THREE.OctahedronGeometry(0.42, 0);
-  const lampCapGeo = new THREE.ConeGeometry(0.55, 0.36, 5);
+  const lampBraceGeo = new THREE.BoxGeometry(0.68, 0.08, 0.08);
+  const lampGlobeGeo = new THREE.OctahedronGeometry(0.39, 0);
+  const lampCapGeo = new THREE.ConeGeometry(0.52, 0.34, 5);
+  const lampBaseRingGeo = new THREE.CylinderGeometry(0.22, 0.14, 0.12, 5);
 
   const lampGlowSprites = [];
 
@@ -464,6 +639,10 @@ export function createNature(scene) {
     lamp.position.set(x, y, z);
     lamp.rotation.y = yaw;
 
+    const foot = new THREE.Mesh(lampFootGeo, lampPlinthMat);
+    foot.position.y = 0.22;
+    lamp.add(foot);
+
     const pole = new THREE.Mesh(lampPostGeo, ironMat);
     pole.position.y = 2.3;
     pole.castShadow = true;
@@ -473,16 +652,25 @@ export function createNature(scene) {
     arm.position.set(0.48, 4.45, 0);
     lamp.add(arm);
 
+    const brace = new THREE.Mesh(lampBraceGeo, ironMat);
+    brace.position.set(0.32, 4.18, 0);
+    brace.rotation.z = 0.72;
+    lamp.add(brace);
+
     const cap = new THREE.Mesh(lampCapGeo, ironMat);
     cap.position.set(0.95, 4.35, 0);
     lamp.add(cap);
 
     const bulb = new THREE.Mesh(lampGlobeGeo, lanternBulbMat);
-    bulb.position.set(0.95, 3.92, 0);
+    bulb.position.set(0.95, 3.93, 0);
     lamp.add(bulb);
 
+    const baseRing = new THREE.Mesh(lampBaseRingGeo, ironMat);
+    baseRing.position.set(0.95, 3.55, 0);
+    lamp.add(baseRing);
+
     const sprite = new THREE.Sprite(glowSpriteMat);
-    sprite.position.set(0.95, 3.92, 0);
+    sprite.position.set(0.95, 3.93, 0);
     sprite.scale.set(1.65, 1.65, 1);
     lamp.add(sprite);
     lampGlowSprites.push({ sprite, phase: rng() * Math.PI * 2 });

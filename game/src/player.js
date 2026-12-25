@@ -1,7 +1,7 @@
-// Third-person player & horse controller, smooth leaning movement, jumping, camera orbit, water & world bounds
+// Third-person player & horse controller: weighted movement, horse inertia, coyote/buffered jumps, mount arcs, dynamic FOV & camera
 import * as THREE from 'three';
 import { BOUND_RADIUS, WATER_LEVEL } from './config.js';
-import { clamp } from './random.js';
+import { clamp, lerp } from './random.js';
 import { getTerrainHeight, getWalkableHeight } from './terrain.js';
 
 export function createPlayerController({ courier, horse, domElement, onToast, audio }) {
@@ -12,12 +12,16 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
   const horseStartX = -76;
   const horseStartZ = 48;
 
+  const BASE_FOV = 52;
+
   const state = {
     pos: new THREE.Vector3(startX, startY, startZ),
     vel: new THREE.Vector3(0, 0, 0),
     yaw: 0.72,
     vy: 0,
     grounded: true,
+    coyoteTimer: 0,
+    jumpBufferTimer: 0,
     squash: 1,
     squashVel: 0,
     stamina: 1,
@@ -36,17 +40,30 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     targetCamYaw: 0.72 + Math.PI,
     targetCamPitch: 0.28,
     targetCamDist: 13.5,
+    currentFov: BASE_FOV,
+    manualCamCooldown: 3.0,
     // Camera smoothing state
     camLookPos: new THREE.Vector3(startX, startY + 2.2, startZ),
     camCurrentPos: new THREE.Vector3(startX - 10, startY + 6, startZ + 10),
+    camLandingDip: 0,
     // Optional locked camera for screenshot presets
     cameraLocked: false,
     lockedCamPos: new THREE.Vector3(),
     lockedCamTarget: new THREE.Vector3(),
-    // Step cadence timer
+    // Step cadence & hint timers
     stepTimer: 0,
     waterHintCooldown: 0,
     boundHintCooldown: 0,
+  };
+
+  // Smooth mount / dismount hop transition state
+  const mountAnim = {
+    active: false,
+    mounting: true,
+    elapsed: 0,
+    duration: 0.24,
+    startPos: new THREE.Vector3(),
+    startYaw: 0,
   };
 
   courier.root.position.copy(state.pos);
@@ -85,36 +102,62 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     touchMoveY = clamp(y, -1, 1);
   }
 
-  function tryJump() {
-    if (!inputEnabled || !state.grounded) return false;
-    state.vy = state.mounted ? 11.2 : 10.6;
+  function executeJump() {
+    state.vy = state.mounted ? 11.4 : 10.8;
     state.grounded = false;
+    state.coyoteTimer = 0;
+    state.jumpBufferTimer = 0;
     state.squash = 1.18;
-    audio?.playStep(state.mounted);
-    return true;
+    if (audio?.playJump) audio.playJump(state.mounted);
+    else audio?.playStep(state.mounted);
+  }
+
+  function tryJump() {
+    if (!inputEnabled) return false;
+    if (state.grounded || state.coyoteTimer > 0) {
+      executeJump();
+      return true;
+    }
+    // Buffer jump input briefly so pressing Space just before touchdown still launches cleanly
+    state.jumpBufferTimer = 0.12;
+    return false;
   }
 
   function tryToggleMount() {
     if (!inputEnabled) return false;
     if (state.mounted) {
-      // Dismount slightly to the left side of the horse
+      // Smoothly hop off to the left side of the horse
+      const seatStart = courier.root.position.clone();
       state.mounted = false;
-      const sideX = Math.cos(state.yaw) * 2.1;
-      const sideZ = -Math.sin(state.yaw) * 2.1;
+      const sideX = Math.cos(state.yaw) * 2.15;
+      const sideZ = -Math.sin(state.yaw) * 2.15;
       state.horsePos.copy(state.pos);
       state.horseYaw = state.yaw;
       state.pos.x += sideX;
       state.pos.z += sideZ;
       state.pos.y = getWalkableHeight(state.pos.x, state.pos.z);
-      state.vel.multiplyScalar(0.25);
-      state.vy = 2.5;
-      state.grounded = false;
+      state.vel.multiplyScalar(0.28);
+      state.vy = 0;
+      state.grounded = true;
+      mountAnim.active = true;
+      mountAnim.mounting = false;
+      mountAnim.elapsed = 0;
+      mountAnim.duration = 0.22;
+      mountAnim.startPos.copy(seatStart);
+      mountAnim.startYaw = state.yaw;
       onToast?.('Dismounted — your horse will wait here', 2.4);
-      audio?.playStep(true);
+      if (audio?.playMount) audio.playMount(false);
+      else audio?.playStep(true);
       return true;
     }
     const dHorse = Math.hypot(state.pos.x - state.horsePos.x, state.pos.z - state.horsePos.z);
     if (dHorse < MOUNT_RADIUS) {
+      mountAnim.active = true;
+      mountAnim.mounting = true;
+      mountAnim.elapsed = 0;
+      mountAnim.duration = 0.24;
+      mountAnim.startPos.copy(state.pos);
+      mountAnim.startYaw = state.yaw;
       state.mounted = true;
       state.pos.copy(state.horsePos);
       state.yaw = state.horseYaw;
@@ -122,7 +165,8 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
       state.vy = 0;
       state.grounded = true;
       onToast?.('Mounted — hold Shift to gallop!', 2.4);
-      audio?.playStep(true);
+      if (audio?.playMount) audio.playMount(true);
+      else audio?.playStep(true);
       return true;
     }
     return false;
@@ -159,6 +203,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     dragPointerId = e.pointerId;
     lastMouseX = e.clientX;
     lastMouseY = e.clientY;
+    state.manualCamCooldown = 0;
     try {
       domElement.setPointerCapture?.(e.pointerId);
     } catch {}
@@ -172,6 +217,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     lastMouseY = e.clientY;
     state.targetCamYaw -= dx * 0.0058;
     state.targetCamPitch = clamp(state.targetCamPitch + dy * 0.0046, 0.06, 1.08);
+    state.manualCamCooldown = 0;
   });
 
   const endDrag = (e) => {
@@ -202,7 +248,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
 
   function update(dt, time, camera, shotMode = false) {
     if (shotMode && state.cameraLocked) {
-      // Keep idle or gallop showcase animations alive while holding composed camera
+      // Keep idle or gallop showcase animations alive while holding composed camera & FOV strictly unchanged
       syncCharacterTransforms(dt, time, shotMode);
       camera.position.copy(state.lockedCamPos);
       camera.lookAt(state.lockedCamTarget);
@@ -211,21 +257,28 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
 
     state.waterHintCooldown = Math.max(0, state.waterHintCooldown - dt);
     state.boundHintCooldown = Math.max(0, state.boundHintCooldown - dt);
+    state.manualCamCooldown = Math.min(5.0, state.manualCamCooldown + dt);
 
     // Camera keyboard turning (Q/E and Left/Right arrows)
-    const camTurnSpeed = 1.85;
+    const camTurnSpeed = 1.9;
     if (inputEnabled) {
-      if (keys.has('KeyQ') || keys.has('ArrowLeft')) state.targetCamYaw += camTurnSpeed * dt;
-      if (keys.has('KeyE') || keys.has('ArrowRight')) state.targetCamYaw -= camTurnSpeed * dt;
-      if (keys.has('ArrowUp')) state.targetCamPitch = clamp(state.targetCamPitch - 1.1 * dt, 0.08, 1.05);
-      if (keys.has('ArrowDown')) state.targetCamPitch = clamp(state.targetCamPitch + 1.1 * dt, 0.08, 1.05);
+      if (keys.has('KeyQ') || keys.has('ArrowLeft')) {
+        state.targetCamYaw += camTurnSpeed * dt;
+        state.manualCamCooldown = 0;
+      }
+      if (keys.has('KeyE') || keys.has('ArrowRight')) {
+        state.targetCamYaw -= camTurnSpeed * dt;
+        state.manualCamCooldown = 0;
+      }
+      if (keys.has('ArrowUp')) {
+        state.targetCamPitch = clamp(state.targetCamPitch - 1.1 * dt, 0.08, 1.05);
+        state.manualCamCooldown = 0;
+      }
+      if (keys.has('ArrowDown')) {
+        state.targetCamPitch = clamp(state.targetCamPitch + 1.1 * dt, 0.08, 1.05);
+        state.manualCamCooldown = 0;
+      }
     }
-
-    // Smoothly ease camera orbit angles
-    const camEase = 1 - Math.exp(-dt * 9.5);
-    state.camYaw += (state.targetCamYaw - state.camYaw) * camEase;
-    state.camPitch += (state.targetCamPitch - state.camPitch) * camEase;
-    state.camDist += (state.targetCamDist - state.camDist) * camEase;
 
     // Movement input relative to camera forward/right on XZ plane (keyboard or analogue touch joystick)
     let moveForward = 0;
@@ -274,31 +327,72 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     const wantsSprint = inputEnabled && (keys.has('ShiftLeft') || keys.has('ShiftRight') || touchSprint) && hasInput;
     if (wantsSprint && state.stamina > 0.04) {
       state.sprinting = true;
-      state.stamina = Math.max(0, state.stamina - dt * (state.mounted ? 0.16 : 0.24));
+      state.stamina = Math.max(0, state.stamina - dt * (state.mounted ? 0.15 : 0.23));
     } else {
       state.sprinting = false;
-      state.stamina = Math.min(1, state.stamina + dt * (hasInput ? 0.14 : 0.28));
+      state.stamina = Math.min(1, state.stamina + dt * (hasInput ? 0.15 : 0.3));
     }
 
-    let maxSpeed = state.mounted ? (state.sprinting ? 29.0 : 19.5) : (state.sprinting ? 16.5 : 10.8);
+    let maxSpeed = state.mounted ? (state.sprinting ? 29.5 : 19.5) : (state.sprinting ? 16.5 : 10.8);
     if (state.inDeepWater) maxSpeed *= 0.42;
 
-    // Smooth acceleration & friction
-    const accel = state.grounded ? (state.mounted ? 11.5 : 13.5) : 4.2;
+    // Asymmetric acceleration, braking & horse momentum inertia for tactile movement weight
     const targetVx = wishX * maxSpeed;
     const targetVz = wishZ * maxSpeed;
-    const blend = 1 - Math.exp(-dt * accel);
+    let responseRate;
+    if (!state.grounded) {
+      responseRate = 3.9;
+    } else if (state.mounted) {
+      if (!hasInput) {
+        // Horse glides smoothly to a gentle trot-stop instead of freezing abruptly
+        responseRate = 5.0;
+      } else {
+        const curSpd = Math.hypot(state.vel.x, state.vel.z);
+        const align = curSpd > 1.0 ? (state.vel.x * wishX + state.vel.z * wishZ) / curSpd : 1;
+        // Pulling back against momentum reins the horse in decisively; launching forward builds muscular power
+        responseRate = align < -0.25 ? 10.5 : (state.sprinting ? 9.2 : 7.8);
+      }
+    } else {
+      // Foot movement: nimble acceleration and crisp, grounded deceleration
+      responseRate = hasInput ? 14.5 : 16.5;
+    }
+    const blend = 1 - Math.exp(-dt * responseRate);
     state.vel.x += (targetVx - state.vel.x) * blend;
     state.vel.z += (targetVz - state.vel.z) * blend;
+    if (!hasInput && Math.hypot(state.vel.x, state.vel.z) < 0.08) {
+      state.vel.x = 0;
+      state.vel.z = 0;
+    }
 
+    // Smooth yaw turning (horse carves wider, weighty arcs at full gallop; courier pivots nimbly on foot)
     const prevYaw = state.yaw;
     state.speed = Math.hypot(state.vel.x, state.vel.z);
-    if (state.speed > 0.45) {
+    if (state.speed > 0.35) {
       const targetYaw = Math.atan2(state.vel.x, state.vel.z);
-      const turnEase = 1 - Math.exp(-dt * (state.mounted ? 9.0 : 11.0));
+      const gallopFactor = clamp(state.speed / 29.0, 0, 1);
+      const turnRateSetting = state.mounted ? lerp(8.8, 5.4, gallopFactor) : 12.2;
+      const turnEase = 1 - Math.exp(-dt * turnRateSetting);
       state.yaw += angleDelta(state.yaw, targetYaw) * turnEase;
     }
     state.turnRate = clamp(angleDelta(prevYaw, state.yaw) / Math.max(dt, 0.008), -5, 5);
+
+    // Very gentle camera auto-alignment behind forward riding after manual orbit settles
+    if (!dragging && state.manualCamCooldown > 2.2 && state.speed > 4.5 && moveForward > 0.35) {
+      const behindYaw = state.yaw + Math.PI;
+      const delta = angleDelta(state.targetCamYaw, behindYaw);
+      const autoStrength = state.mounted ? 0.42 : 0.24;
+      state.targetCamYaw += delta * (1 - Math.exp(-dt * autoStrength));
+    }
+
+    // Smoothly ease camera orbit angles & speed-responsive pullback distance
+    const speedNormAll = clamp(state.speed / 29.5, 0, 1);
+    const speedDistBoost = state.mounted
+      ? speedNormAll * 1.85
+      : (state.sprinting ? 0.72 : 0);
+    const camEase = 1 - Math.exp(-dt * 9.5);
+    state.camYaw += (state.targetCamYaw - state.camYaw) * camEase;
+    state.camPitch += (state.targetCamPitch - state.camPitch) * camEase;
+    state.camDist += (state.targetCamDist + speedDistBoost - state.camDist) * (1 - Math.exp(-dt * 5.2));
 
     // Integrate horizontal motion
     state.pos.x += state.vel.x * dt;
@@ -342,30 +436,53 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
       }
     }
 
-    // Gravity, vertical motion, and landing squash spring
+    // Coyote time, buffered jumps, variable gravity & weighty touchdown spring
     const surfaceY = Math.max(getWalkableHeight(state.pos.x, state.pos.z), WATER_LEVEL - 0.4);
-    if (!state.grounded || state.pos.y > surfaceY + 0.12) {
-      state.vy -= 26.0 * dt;
+    if (state.grounded) {
+      state.coyoteTimer = 0.11;
+    } else {
+      state.coyoteTimer = Math.max(0, state.coyoteTimer - dt);
+    }
+    if (state.jumpBufferTimer > 0) {
+      state.jumpBufferTimer = Math.max(0, state.jumpBufferTimer - dt);
+    }
+
+    if (!state.grounded || state.pos.y > surfaceY + 0.18) {
+      if (state.grounded && state.pos.y > surfaceY + 0.18) {
+        state.grounded = false;
+      }
+      // Subtle lighter hang near apex, firmer crisp descent
+      const grav = Math.abs(state.vy) < 2.2 ? 21.0 : (state.vy > 0 ? 24.5 : 30.5);
+      state.vy -= grav * dt;
       state.pos.y += state.vy * dt;
       if (state.pos.y <= surfaceY) {
+        const impactSpeed = -state.vy;
         state.pos.y = surfaceY;
-        if (state.vy < -5.5) {
-          state.squash = 0.76;
+        if (impactSpeed > 4.8) {
+          state.squash = clamp(0.86 - impactSpeed * 0.012, 0.72, 0.86);
+          state.camLandingDip = -clamp(impactSpeed * 0.025, 0.08, 0.34);
           audio?.playStep(state.mounted);
         }
         state.vy = 0;
         state.grounded = true;
+        if (state.jumpBufferTimer > 0) {
+          executeJump();
+        }
       }
     } else {
       state.pos.y = surfaceY;
       state.vy = 0;
       state.grounded = true;
+      if (state.jumpBufferTimer > 0) {
+        executeJump();
+      }
     }
 
-    // Spring squash back to 1
+    // Spring squash & landing camera dip smoothly back to neutral
     const sqForce = (1 - state.squash) * 65 - state.squashVel * 11;
     state.squashVel += sqForce * dt;
     state.squash = clamp(state.squash + state.squashVel * dt, 0.72, 1.24);
+    state.camLandingDip = lerp(state.camLandingDip, 0, 1 - Math.exp(-dt * 11));
 
     // Sync horse position if mounted
     if (state.mounted) {
@@ -375,8 +492,10 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     state.nearHorse = !state.mounted && Math.hypot(state.pos.x - state.horsePos.x, state.pos.z - state.horsePos.z) < MOUNT_RADIUS;
 
     // Footstep / gallop audio cadence
-    if (state.grounded && state.speed > 1.8 && !state.inDeepWater) {
-      const cadence = state.mounted ? (0.34 - Math.min(0.16, state.speed * 0.0055)) : (0.42 - Math.min(0.16, state.speed * 0.009));
+    if (state.grounded && state.speed > 1.6 && !state.inDeepWater) {
+      const cadence = state.mounted
+        ? (0.35 - Math.min(0.17, state.speed * 0.0056))
+        : (0.42 - Math.min(0.16, state.speed * 0.009));
       state.stepTimer += dt;
       if (state.stepTimer >= cadence) {
         state.stepTimer = 0;
@@ -386,10 +505,18 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
 
     syncCharacterTransforms(dt, time, false);
 
-    // Update smooth third-person camera framing & terrain anti-clipping
-    const lookTargetY = state.pos.y + (state.mounted ? 3.3 : 2.25);
-    const lookGoal = new THREE.Vector3(state.pos.x, lookTargetY, state.pos.z);
-    state.camLookPos.lerp(lookGoal, 1 - Math.exp(-dt * 12));
+    // Smooth third-person camera framing with subtle velocity look-ahead, follow lag & dynamic speed FOV
+    const lookAheadMag = clamp(state.speed * 0.075, 0, 2.1);
+    const dirX = state.speed > 0.3 ? state.vel.x / state.speed : Math.sin(state.yaw);
+    const dirZ = state.speed > 0.3 ? state.vel.z / state.speed : Math.cos(state.yaw);
+    const lookTargetY = state.pos.y + (state.mounted ? 3.35 : 2.25) + state.camLandingDip;
+    const lookGoal = new THREE.Vector3(
+      state.pos.x + dirX * lookAheadMag,
+      lookTargetY,
+      state.pos.z + dirZ * lookAheadMag
+    );
+    const lookFollow = 1 - Math.exp(-dt * (state.mounted ? 9.5 : 12.2));
+    state.camLookPos.lerp(lookGoal, lookFollow);
 
     const horizDist = Math.cos(state.camPitch) * state.camDist;
     const vertDist = Math.sin(state.camPitch) * state.camDist;
@@ -404,10 +531,21 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     if (desiredCam.y < camGround + 1.85) {
       desiredCam.y = camGround + 1.85;
     }
-    state.camCurrentPos.lerp(desiredCam, 1 - Math.exp(-dt * 10));
+    const camFollow = 1 - Math.exp(-dt * (state.mounted ? 8.0 : 10.4));
+    state.camCurrentPos.lerp(desiredCam, camFollow);
     const curCamGround = Math.max(getTerrainHeight(state.camCurrentPos.x, state.camCurrentPos.z), WATER_LEVEL);
     if (state.camCurrentPos.y < curCamGround + 1.65) {
       state.camCurrentPos.y = curCamGround + 1.65;
+    }
+
+    // Dynamic speed FOV: expands gently during sprint & horseback gallop for vivid sense of motion
+    const targetFov = state.mounted
+      ? lerp(BASE_FOV + 1.5, BASE_FOV + 9.0, clamp((state.speed - 4) / 25, 0, 1))
+      : lerp(BASE_FOV, BASE_FOV + 3.5, clamp((state.speed - 8) / 8.5, 0, 1));
+    state.currentFov = lerp(state.currentFov, targetFov, 1 - Math.exp(-dt * 4.5));
+    if (Math.abs(camera.fov - state.currentFov) > 0.015) {
+      camera.fov = state.currentFov;
+      camera.updateProjectionMatrix();
     }
 
     camera.position.copy(state.camCurrentPos);
@@ -426,7 +564,31 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
       freezeDust,
     });
 
-    if (state.mounted) {
+    if (mountAnim.active) {
+      mountAnim.elapsed += dt;
+      const rawT = clamp(mountAnim.elapsed / mountAnim.duration, 0, 1);
+      const easeT = rawT * rawT * (3 - 2 * rawT);
+      const hopLift = Math.sin(rawT * Math.PI) * (mountAnim.mounting ? 0.95 : 0.72);
+
+      if (state.mounted) {
+        horse.root.updateMatrixWorld(true);
+        const seatWorld = new THREE.Vector3();
+        horse.riderAnchor.getWorldPosition(seatWorld);
+        seatWorld.y -= 0.78;
+        courier.root.position.lerpVectors(mountAnim.startPos, seatWorld, easeT);
+        courier.root.position.y += hopLift;
+        courier.root.rotation.y = mountAnim.startYaw + angleDelta(mountAnim.startYaw, state.horseYaw) * easeT;
+      } else {
+        courier.root.position.lerpVectors(mountAnim.startPos, state.pos, easeT);
+        courier.root.position.y += hopLift;
+        courier.root.rotation.y = state.yaw;
+      }
+
+      if (rawT >= 1) {
+        mountAnim.active = false;
+        state.squash = 0.86;
+      }
+    } else if (state.mounted) {
       horse.root.updateMatrixWorld(true);
       const seatWorld = new THREE.Vector3();
       horse.riderAnchor.getWorldPosition(seatWorld);
@@ -440,8 +602,8 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     courier.updateAnimation(dt, time, {
       speed: state.speed,
       maxSpeed: state.mounted ? 29 : 15,
-      mounted: state.mounted,
-      grounded: state.grounded,
+      mounted: state.mounted && (!mountAnim.active || mountAnim.elapsed > mountAnim.duration * 0.45),
+      grounded: state.grounded && !mountAnim.active,
       turnRate: state.turnRate,
       squash: state.squash,
     });
@@ -461,6 +623,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     camTarget = null,
   }) {
     const y = getWalkableHeight(x, z);
+    mountAnim.active = false;
     state.pos.set(x, y, z);
     state.yaw = yaw;
     state.mounted = mounted;

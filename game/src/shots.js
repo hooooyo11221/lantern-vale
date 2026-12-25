@@ -43,9 +43,9 @@ export function applyShotPreset(shotNum, { player, horse, quests, hud, sky, setS
       yaw: 2.15,
       mounted: false,
       speed: 0,
-      horseX: -153,
-      horseZ: 109,
-      horseYaw: 1.95,
+      horseX: -154.0,
+      horseZ: 109.2,
+      horseYaw: 0.62,
       camPos: [camX, camY, camZ],
       camTarget: [78, 14, -18],
     });
@@ -155,26 +155,27 @@ export function applyShotPreset(shotNum, { player, horse, quests, hud, sky, setS
   }
 
   if (shotNum === 6) {
-    // Finale: all five lanterns delivered, festival banner & fireworks over Lantern Village
+    // Finale: all five lanterns delivered, festival banner, fireworks & lively humanoid villagers in Lantern Village square
     const sunDir = sky.setSunElevation(9.0);
     setSunLightFromDir(sunDir, 9.0);
     quests.setPresetState(5, 27); // finished -> fireworks in quest update
+    quests.seedFestivalFireworks();
     hud.showBanner('Festival of Lanterns Lit!', 'All five valley beacons shine tonight', 60.0);
 
-    const px = -95;
-    const pz = 52;
+    const px = -93.2;
+    const pz = 49.8;
     const py = getWalkableHeight(px, pz);
     player.setPose({
       x: px,
       z: pz,
-      yaw: 2.9,
+      yaw: 1.95,
       mounted: false,
       speed: 0,
-      horseX: -86,
-      horseZ: 58,
-      horseYaw: 2.6,
-      camPos: [-111, py + 4.6, 69],
-      camTarget: [-89, py + 7.5, 32],
+      horseX: -87.4,
+      horseZ: 54.8,
+      horseYaw: -1.05,
+      camPos: [-108.2, py + 4.1, 63.8],
+      camTarget: [-89.2, py + 5.9, 35.5],
     });
     return { freezeDust: false };
   }

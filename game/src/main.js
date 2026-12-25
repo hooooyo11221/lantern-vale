@@ -16,7 +16,7 @@ import { createQuestSystem } from './quests.js';
 import { createPlayerController } from './player.js';
 import { applyShotPreset, parseQueryOptions } from './shots.js';
 
-function boot() {
+function initLanternValeGame() {
   const canvas = document.getElementById('game-canvas');
   const { shot } = parseQueryOptions();
 
@@ -60,8 +60,8 @@ function boot() {
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  const rimFill = new THREE.DirectionalLight(0xe09a78, 0.36);
-  rimFill.position.set(-120, 48, 90);
+  const rimFill = new THREE.DirectionalLight(0xf0ad84, 0.48);
+  rimFill.position.set(-135, 52, 62);
   scene.add(rimFill);
 
   const currentSunDir = new THREE.Vector3(0.88, 0.27, -0.39).normalize();
@@ -224,7 +224,7 @@ function boot() {
     // Gentle living world animations run in all states (title, play, and shot presets)
     water.update(clockTime);
     nature.update(clockTime);
-    landmarks.update(clockTime, dt);
+    landmarks.update(clockTime, dt, gameStarted ? player.state.pos : null);
     sky.update(clockTime, dt, player.state.pos);
 
     if (shot !== null) {
@@ -265,4 +265,4 @@ function boot() {
   requestAnimationFrame(animate);
 }
 
-boot();
+initLanternValeGame();
