@@ -316,14 +316,14 @@ export function createHud({
     }
 
     // Landmarks with icons & crisp tiny labels
-    ctx.font = '700 11px system-ui, -apple-system, sans-serif';
+    ctx.font = '700 12px system-ui, -apple-system, sans-serif';
     ctx.textAlign = 'center';
     for (const lm of LANDMARKS) {
       const [lx, ly] = toMini(lm.x, lm.z);
       if (Math.hypot(lx - half, ly - half) > half - 10) continue;
       const isDest = !questState.finished && questState.destination.id === lm.id;
       drawLandmarkIcon(ctx, lm, lx, ly, 0.95, isDest);
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 3.6;
       ctx.strokeStyle = 'rgba(28, 18, 13, 0.9)';
       ctx.strokeText(lm.shortName, lx, ly + 17);
       ctx.fillStyle = isDest ? '#ffe484' : '#fff5e0';

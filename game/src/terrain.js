@@ -343,7 +343,7 @@ export function getTerrainColorRGB(x, z, h, slope, roadDist) {
 
 export function createTerrainMesh() {
   buildWorldData();
-  const segs = 248;
+  const segs = 224;
   const geo = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, segs, segs);
   geo.rotateX(-Math.PI / 2);
 
@@ -432,7 +432,7 @@ export function createWaterAndRiver() {
   });
   const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
   oceanMesh.position.y = WATER_LEVEL;
-  oceanMesh.receiveShadow = true;
+  oceanMesh.receiveShadow = false;
   group.add(oceanMesh);
 
   // 2. River ribbon following the valley centerline with sparkling golden-teal tint
@@ -585,7 +585,7 @@ export function createSkyAndAtmosphere(scene) {
   computeSunDir(sunElevation);
 
   // 1. Procedural shader sky dome with smooth multi-stop sunset gradient & warm non-clipping sun disc
-  const skyGeo = new THREE.SphereGeometry(1450, 32, 24);
+  const skyGeo = new THREE.SphereGeometry(1450, 24, 16);
   const skyUniforms = {
     uSunDir: { value: sunDir.clone() },
     uZenithColor: { value: new THREE.Color(0x36527a) },
@@ -649,7 +649,7 @@ export function createSkyAndAtmosphere(scene) {
   // 2. Distant horizon mountain silhouettes surrounding the outer sea
   const distantMountains = new THREE.Group();
   const distMat = new THREE.MeshStandardMaterial({
-    color: 0x7c6375,
+    color: 0x927b86,
     roughness: 1.0,
     metalness: 0.0,
     flatShading: true,

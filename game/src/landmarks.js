@@ -473,7 +473,7 @@ export function createLandmarks(scene) {
 
   // Rotating 4-blade canvas sails
   const sailHub = new THREE.Group();
-  sailHub.position.set(0, 16.5, 4.15);
+  sailHub.position.set(0, 17.5, 4.15);
   const hubCap = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 1.1, 1.4, 8), matTimber);
   hubCap.rotation.x = Math.PI * 0.5;
   sailHub.add(hubCap);
@@ -487,8 +487,8 @@ export function createLandmarks(scene) {
     spar.castShadow = true;
     blade.add(spar);
 
-    const cloth = new THREE.Mesh(new THREE.BoxGeometry(2.6, 8.6, 0.08), matCanvas);
-    cloth.position.set(1.25, 6.8, 0.08);
+    const cloth = new THREE.Mesh(new THREE.BoxGeometry(3.2, 9.8, 0.08), matCanvas);
+    cloth.position.set(1.55, 7.1, 0.08);
     cloth.rotation.y = 0.16;
     cloth.castShadow = true;
     blade.add(cloth);
@@ -871,14 +871,14 @@ export function createLandmarks(scene) {
     hat.position.y = 2.02;
     npc.add(hat);
 
-    const cx = vx + (rng() - 0.5) * 26;
-    const cz = vz + (rng() - 0.5) * 26;
+    const cx = vx + (rng() - 0.5) * 18;
+    const cz = vz + (rng() - 0.5) * 18;
     group.add(npc);
     npcs.push({
       mesh: npc,
       cx,
       cz,
-      radius: 5 + rng() * 9,
+      radius: 3.5 + rng() * 5.5,
       angle: rng() * Math.PI * 2,
       speed: (0.28 + rng() * 0.25) * (i % 2 === 0 ? 1 : -1),
       phase: rng() * Math.PI * 2,

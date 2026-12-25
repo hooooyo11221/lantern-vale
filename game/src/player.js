@@ -284,7 +284,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     if (state.inDeepWater) maxSpeed *= 0.42;
 
     // Smooth acceleration & friction
-    const accel = state.grounded ? (state.mounted ? 9.5 : 13.5) : 4.2;
+    const accel = state.grounded ? (state.mounted ? 11.5 : 13.5) : 4.2;
     const targetVx = wishX * maxSpeed;
     const targetVz = wishZ * maxSpeed;
     const blend = 1 - Math.exp(-dt * accel);
@@ -295,7 +295,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     state.speed = Math.hypot(state.vel.x, state.vel.z);
     if (state.speed > 0.45) {
       const targetYaw = Math.atan2(state.vel.x, state.vel.z);
-      const turnEase = 1 - Math.exp(-dt * (state.mounted ? 7.5 : 11.0));
+      const turnEase = 1 - Math.exp(-dt * (state.mounted ? 9.0 : 11.0));
       state.yaw += angleDelta(state.yaw, targetYaw) * turnEase;
     }
     state.turnRate = clamp(angleDelta(prevYaw, state.yaw) / Math.max(dt, 0.008), -5, 5);
@@ -421,7 +421,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
     const horseSpeed = state.mounted ? state.speed : 0;
     horse.updateAnimation(dt, time, {
       speed: horseSpeed,
-      maxSpeed: 28,
+      maxSpeed: 29,
       turnRate: state.mounted ? state.turnRate : 0,
       freezeDust,
     });
@@ -439,7 +439,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, au
 
     courier.updateAnimation(dt, time, {
       speed: state.speed,
-      maxSpeed: state.mounted ? 28 : 15,
+      maxSpeed: state.mounted ? 29 : 15,
       mounted: state.mounted,
       grounded: state.grounded,
       turnRate: state.turnRate,
