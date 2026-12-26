@@ -333,7 +333,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, on
       state.sprinting = false;
       state.stamina = Math.min(1, state.stamina + dt * (hasInput ? 0.15 : 0.3));
     }
-    let maxSpeed = state.mounted ? (state.sprinting ? 29.5 : 19.5) : (state.sprinting ? 16.5 : 10.8);
+    let maxSpeed = state.mounted ? (state.sprinting ? 29.5 : 19.5) : (state.sprinting ? 19.2 : 12.8);
     if (state.inDeepWater) maxSpeed *= 0.42;
     const targetVx = wishX * maxSpeed;
     const targetVz = wishZ * maxSpeed;
@@ -468,7 +468,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, on
     if (state.grounded && state.speed > 1.6 && !state.inDeepWater) {
       const cadence = state.mounted
         ? (0.35 - Math.min(0.17, state.speed * 0.0056))
-        : (0.42 - Math.min(0.16, state.speed * 0.009));
+        : (0.42 - Math.min(0.17, state.speed * 0.0088));
       state.stepTimer += dt;
       if (state.stepTimer >= cadence) {
         state.stepTimer = 0;
@@ -506,7 +506,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, on
     }
     const targetFov = state.mounted
       ? lerp(BASE_FOV + 1.5, BASE_FOV + 9.0, clamp((state.speed - 4) / 25, 0, 1))
-      : lerp(BASE_FOV, BASE_FOV + 3.5, clamp((state.speed - 8) / 8.5, 0, 1));
+      : lerp(BASE_FOV, BASE_FOV + 3.5, clamp((state.speed - 10) / 9.2, 0, 1));
     state.currentFov = lerp(state.currentFov, targetFov, 1 - Math.exp(-dt * 4.5));
     if (Math.abs(camera.fov - state.currentFov) > 0.015) {
       camera.fov = state.currentFov;
@@ -560,7 +560,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, on
     }
     courier.updateAnimation(dt, time, {
       speed: state.speed,
-      maxSpeed: state.mounted ? 29 : 15,
+      maxSpeed: state.mounted ? 29 : 18,
       mounted: state.mounted && (!mountAnim.active || mountAnim.elapsed > mountAnim.duration * 0.45),
       grounded: state.grounded && !mountAnim.active,
       turnRate: state.turnRate,
@@ -573,6 +573,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, on
     yaw,
     mounted = false,
     speed = 0,
+    stamina = null,
     horseX = null,
     horseZ = null,
     horseYaw = 0,
@@ -585,6 +586,7 @@ export function createPlayerController({ courier, horse, domElement, onToast, on
     state.yaw = yaw;
     state.mounted = mounted;
     state.speed = speed;
+    if (stamina !== null) state.stamina = clamp(stamina, 0, 1);
     state.grounded = true;
     state.vy = 0;
     state.squash = 1;

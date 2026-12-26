@@ -1,4 +1,4 @@
-// Valley activities & living world: Mountain Shrine 4-lantern puzzle, Valley Horse Race & 6-minute Day/Night cycle
+// Valley activities & living world: Mountain Shrine 4-lantern puzzle, Valley Horse Race & 10-minute Day/Night cycle
 import * as THREE from 'three';
 import { LANDMARK_BY_ID, PALETTE } from './config.js';
 import { getTerrainHeight, getWalkableHeight } from './terrain.js';
@@ -114,10 +114,17 @@ export function createShrinePuzzle({ scene, hud, audio, onSolved }) {
     [shrine.x, baseY + 1.5, shrine.z + 2.0]
   );
   group.add(spiritWave);
+  const shrineLight = new THREE.PointLight(0xffc95c, 0, 30, 1.45);
+  shrineLight.position.set(shrine.x, baseY + 5.6, shrine.z + 8.5);
+  group.add(shrineLight);
   scene.add(group);
 
   const state = { solved: false, nextOrder: 0, autoDemoShown: false, demoActive: false, demoTimer: 0, lastDemoStep: -1 };
   const INTERACT_RADIUS = 4.6;
+
+  function syncShrineLight() {
+    shrineLight.intensity = state.solved ? 3.4 : state.nextOrder * 0.72;
+  }
 
   function applyLanternVisual(l, lit) {
     l.lit = lit;
@@ -155,16 +162,19 @@ export function createShrinePuzzle({ scene, hud, audio, onSolved }) {
         wispGroup.visible = false;
         spiritWave.visible = true;
         for (const item of lanterns) applyLanternVisual(item, true);
+        syncShrineLight();
         audio?.playShrineSolved?.();
         hud?.showBanner('The Shrine Lanterns Sing!', 'Golden spirits dance around Mountain Shrine', 5.2);
         onSolved?.();
       } else {
+        syncShrineLight();
         hud?.showToast(`${l.label} lit! (${state.nextOrder}/4)`, 2.4);
       }
       return true;
     }
     state.nextOrder = 0;
     for (const item of lanterns) { applyLanternVisual(item, false); item.failFlash = 1.0; }
+    syncShrineLight();
     audio?.playShrineFail?.();
     hud?.showToast('The flames fade — light them from shortest to tallest! Watch the wisp...', 3.8);
     startShrineDemo(false);
@@ -202,6 +212,7 @@ export function createShrinePuzzle({ scene, hud, audio, onSolved }) {
     wispGroup.visible = false;
     spiritWave.visible = true;
     for (const l of lanterns) applyLanternVisual(l, true);
+    syncShrineLight();
   }
 
   function restoreSaveData(save = {}) {
@@ -211,6 +222,7 @@ export function createShrinePuzzle({ scene, hud, audio, onSolved }) {
     wispGroup.visible = false;
     spiritWave.visible = state.solved;
     for (const l of lanterns) applyLanternVisual(l, state.solved);
+    syncShrineLight();
   }
 
   function update(dt, time, playerPos, gameplayActive = true) {
@@ -431,32 +443,40 @@ export function createHorseRace({ scene, hud, audio }) {
   };
 }
 
-// ---- 3. Dynamic 6-Minute Day/Night Cycle (Dusk -> Night -> Dawn -> Day -> Dusk) ----
+// ---- 3. Dynamic 10-Minute Day/Night Cycle (Extended Golden Dusk -> Night -> Dawn -> Day -> Dusk) ----
 export function createDayNightCycle({ sky, water, landmarks, quests, hud, applyDayNightLights }) {
-  const CYCLE_DURATION = 360;
+  const CYCLE_DURATION = 600;
   let phase = 0.0;
   // Columns: [t, elev, az, night, zenith, upper, lower, horiz, sunCol, fog, bg, cloud, cloudOp, dist, sunLight, sunInt, hemiSky, hemiGnd, hemiInt, rim, rimInt, exp]
   const FRAMES = [
     [0.00, 15.5, 1.18, 0.00, 0x36527a, 0x9b798c, 0xe09b7c, 0xf2b57e, 0xffc978, 0xe6a676, 0xf4a15d, 0xffffff, 0.74, 0x9e828e, 0xffd18c, 2.25, 0xffd8b2, 0x72594a, 0.92, 0xf0ad84, 0.48, 1.04],
-    [0.14,  3.5, 1.38, 0.25, 0x26345c, 0x725274, 0xc46b5c, 0xe68452, 0xff9a52, 0xc2775d, 0xd97d54, 0xe8b498, 0.62, 0x6e5468, 0xff9d58, 1.55, 0xd9a192, 0x523d3c, 0.74, 0xd68568, 0.40, 0.96],
-    [0.24, -8.0, 1.55, 1.00, 0x2b3c68, 0x405487, 0x5b6799, 0x7678a5, 0x9bb8f5, 0x2b2f5e, 0x161b38, 0x3a4268, 0.36, 0x23284a, 0x9bb8f5, 0.98, 0x566ea8, 0x382c3a, 0.66, 0x6b84c4, 0.36, 0.98],
-    [0.44, -8.0, 2.05, 1.00, 0x2b3c68, 0x405487, 0x5b6799, 0x7678a5, 0x9bb8f5, 0x2b2f5e, 0x161b38, 0x3a4268, 0.36, 0x23284a, 0x9bb8f5, 0.98, 0x566ea8, 0x382c3a, 0.66, 0x6b84c4, 0.36, 0.98],
-    [0.54,  6.5,-1.15, 0.18, 0x3a5d90, 0x9584a8, 0xe3a898, 0xf8c89c, 0xffd59c, 0xe4b8a0, 0xf4c39a, 0xffe8d6, 0.68, 0x8d8296, 0xffcba0, 1.85, 0xe8d0cc, 0x685a58, 0.86, 0xe8b8a0, 0.44, 1.02],
-    [0.68, 34.0,-0.55, 0.00, 0x2c6eb5, 0x5d9fd6, 0x9ecae8, 0xd9e8ec, 0xfff1c4, 0xc2d8e0, 0xcbe2e8, 0xffffff, 0.82, 0x7e99ad, 0xfff0d4, 2.45, 0xd8ecff, 0x6e735c, 1.05, 0xd4e2f0, 0.42, 1.05],
-    [0.84, 28.0, 0.58, 0.00, 0x3262a0, 0x7399c4, 0xc6c0b8, 0xf0cfa2, 0xffe2a4, 0xdcc4a6, 0xe8caa2, 0xfff8ec, 0.78, 0x8e8d96, 0xffe4b4, 2.38, 0xffe8cc, 0x746652, 0.98, 0xe8c49c, 0.46, 1.05],
+    [0.18, 11.5, 1.28, 0.00, 0x304870, 0x8e6c84, 0xd88c72, 0xeea46e, 0xffb968, 0xdc976b, 0xeb9256, 0xfae8d8, 0.71, 0x8d7280, 0xffc076, 2.05, 0xf2c6a6, 0x675046, 0.86, 0xe89e78, 0.45, 1.01],
+    [0.28,  3.5, 1.40, 0.25, 0x26345c, 0x725274, 0xc46b5c, 0xe68452, 0xff9a52, 0xc2775d, 0xd97d54, 0xe8b498, 0.62, 0x6e5468, 0xff9d58, 1.55, 0xd9a192, 0x523d3c, 0.74, 0xd68568, 0.40, 0.96],
+    [0.36, -8.0, 1.55, 1.00, 0x2b3c68, 0x405487, 0x5b6799, 0x7678a5, 0x9bb8f5, 0x2b2f5e, 0x161b38, 0x3a4268, 0.36, 0x23284a, 0x9bb8f5, 0.98, 0x566ea8, 0x382c3a, 0.66, 0x6b84c4, 0.36, 0.98],
+    [0.52, -8.0, 2.05, 1.00, 0x2b3c68, 0x405487, 0x5b6799, 0x7678a5, 0x9bb8f5, 0x2b2f5e, 0x161b38, 0x3a4268, 0.36, 0x23284a, 0x9bb8f5, 0.98, 0x566ea8, 0x382c3a, 0.66, 0x6b84c4, 0.36, 0.98],
+    [0.61,  6.5,-1.15, 0.18, 0x3a5d90, 0x9584a8, 0xe3a898, 0xf8c89c, 0xffd59c, 0xe4b8a0, 0xf4c39a, 0xffe8d6, 0.68, 0x8d8296, 0xffcba0, 1.85, 0xe8d0cc, 0x685a58, 0.86, 0xe8b8a0, 0.44, 1.02],
+    [0.72, 34.0,-0.55, 0.00, 0x2c6eb5, 0x5d9fd6, 0x9ecae8, 0xd9e8ec, 0xfff1c4, 0xc2d8e0, 0xcbe2e8, 0xffffff, 0.82, 0x7e99ad, 0xfff0d4, 2.45, 0xd8ecff, 0x6e735c, 1.05, 0xd4e2f0, 0.42, 1.05],
+    [0.84, 24.0, 0.68, 0.00, 0x3262a0, 0x7399c4, 0xc6c0b8, 0xf0cfa2, 0xffe2a4, 0xdcc4a6, 0xe8caa2, 0xfff8ec, 0.78, 0x8e8d96, 0xffe4b4, 2.38, 0xffe8cc, 0x746652, 0.98, 0xe8c49c, 0.46, 1.05],
+    [0.90, 17.5, 1.06, 0.00, 0x355884, 0x8f829a, 0xdba58a, 0xf2bd8a, 0xffd284, 0xe4ae82, 0xf0ae6e, 0xfffcf5, 0.75, 0x988490, 0xffd796, 2.30, 0xffdeb8, 0x735d4c, 0.94, 0xedb38a, 0.47, 1.04],
     [1.00, 15.5, 1.18, 0.00, 0x36527a, 0x9b798c, 0xe09b7c, 0xf2b57e, 0xffc978, 0xe6a676, 0xf4a15d, 0xffffff, 0.74, 0x9e828e, 0xffd18c, 2.25, 0xffd8b2, 0x72594a, 0.92, 0xf0ad84, 0.48, 1.04],
   ];
   const KEYS = ['t', 'elev', 'az', 'night', 'zenith', 'upper', 'lower', 'horiz', 'sunCol', 'fog', 'bg', 'cloud', 'cloudOp', 'dist', 'sunLight', 'sunInt', 'hemiSky', 'hemiGnd', 'hemiInt', 'rim', 'rimInt', 'exp'];
   const COLOR_IDX = new Set([4, 5, 6, 7, 8, 9, 10, 11, 13, 14, 16, 17, 19]);
   const cA = new THREE.Color(), cB = new THREE.Color();
+  const CLOCK_STOPS = [[0.00, 18.5], [0.32, 20.5], [0.56, 29.0], [0.66, 31.5], [0.88, 41.0], [1.00, 42.5]];
 
   function getPeriodInfo(p = phase) {
     const ph = ((p % 1) + 1) % 1;
-    const mins = Math.floor(((ph * 24 + 18.5) % 24) * 60);
+    let hr = 18.5;
+    for (let i = 0; i < CLOCK_STOPS.length - 1; i++) {
+      const [p0, h0] = CLOCK_STOPS[i], [p1, h1] = CLOCK_STOPS[i + 1];
+      if (ph >= p0 && ph <= p1) { hr = h0 + ((ph - p0) / (p1 - p0)) * (h1 - h0); break; }
+    }
+    const mins = Math.floor((hr % 24) * 60);
     const clock = `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
-    if (ph < 0.18 || ph >= 0.92) return { id: 'dusk', label: 'Dusk', icon: 'dusk', clock };
-    if (ph < 0.48) return { id: 'night', label: 'Night', icon: 'moon', clock };
-    if (ph < 0.62) return { id: 'dawn', label: 'Dawn', icon: 'dawn', clock };
+    if (ph < 0.32 || ph >= 0.88) return { id: 'dusk', label: 'Dusk', icon: 'dusk', clock };
+    if (ph < 0.56) return { id: 'night', label: 'Night', icon: 'moon', clock };
+    if (ph < 0.66) return { id: 'dawn', label: 'Dawn', icon: 'dawn', clock };
     return { id: 'day', label: 'Day', icon: 'sun', clock };
   }
 

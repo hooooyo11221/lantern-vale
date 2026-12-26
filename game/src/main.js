@@ -10,7 +10,7 @@
 // - src/terrain.js       | buildWorldData,getQuestRoutePoints,getRiverInfo,getRoadDistance,getTerrainHeight,getTerrainNormal,getBridgeDeckHeight,getWalkableHeight,getTerrainColorRGB,createTerrainMesh | Analytic island heightfield, roads, river & bridge math
 // - src/quests.js        | createQuestSystem                          | 5-lantern delivery chain, tapered sky beacon, 40 fireflies, 5 viewpoints & fireworks
 // - src/glow.js          | createGlowTexture                          | Shared procedural radial glow canvas texture for lanterns, beacons & fireflies
-// - src/activities.js    | createShrinePuzzle,createHorseRace,createDayNightCycle | Mountain Shrine 4-lantern puzzle, 8-gate Valley Horse Race & 6-min Day/Night cycle
+// - src/activities.js    | createShrinePuzzle,createHorseRace,createDayNightCycle | Mountain Shrine 4-lantern puzzle, 8-gate Valley Horse Race & 10-min Day/Night cycle
 // - src/hud.js           | createHud                                  | Circular minimap, parchment world map, compass, time clock, race HUD, toasts & touch UI
 // - src/characters.js    | createFlatMaterial,shadeHexColor,normalizeAngleDelta,attachHumanoidFace,createHumanoidRig,createCourierModel | Shared humanoid rig & Lantern Courier model/animation
 // - src/horse.js         | createHorseModel                           | Articulated rideable chestnut horse with gallop/idle gait, dust pool & golden aura
@@ -18,7 +18,7 @@
 // - src/scenery.js       | createWaterAndRiver,createSkyAndAtmosphere | Animated ocean/surf shader, river, waterfall, day/night sky dome, clouds, stars & birds
 // - src/landmarks.js     | VILLAGER_DIALOGUE_LINES,createLandmarks    | Data-driven builders (buildHouse/buildStall/buildLanternPost) for 7 landmarks & wildlife
 // - src/villagers.js     | VILLAGER_DIALOGUE_LINES,VILLAGER_PRESETS,createVillagerModel,animateVillager,createVillageCrowd | 8 villager outfits, walk animation, dialogue & day/night home schedule
-// - src/shots.js         | parseQueryOptions,applyShotPreset          | Composed deterministic camera presets ?shot=1..10 (fixed lighting, no day/night drift)
+// - src/shots.js         | parseQueryOptions,applyShotPreset          | Deterministic capture presets ?shot=1..10 (fixed lighting, no day/night drift)
 // - src/style.css        | CSS stylesheet                             | Golden-hour translucent HUD panels, compass, clock, race pill, map frame & touch layout
 // ============================================================================================================================
 import * as THREE from 'three';
@@ -306,10 +306,10 @@ function initLanternValeGame() {
     }
   });
 
-  // ---- Screenshot Preset Mode (?shot=1..10, fixed lighting — never cycled) ----
+  // ---- Deterministic Capture Preset Mode (?shot=1..10, fixed lighting — never cycled) ----
   if (shot !== null) {
     gameStarted = true;
-    document.body.classList.add('shot-mode');
+    document.body.classList.add('shot-mode', `shot-${shot}`);
     applyShotPreset(shot, {
       player, horse, quests, hud, sky,
       setSunLightFromDir, setNightAtmosphere, landmarks, shrinePuzzle, horseRace,

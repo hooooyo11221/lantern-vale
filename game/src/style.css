@@ -47,6 +47,30 @@ body.shot-mode *, body.shot-mode #game-canvas {
   transition: none !important;
 }
 
+/* Deterministic capture mode: hide redundant HUD overlays while preserving gameplay system evidence */
+body.shot-mode #minimap-wrap,
+body.shot-mode #compass-wrap,
+body.shot-mode #controls-hint,
+body.shot-mode #mount-hint {
+  display: none !important;
+}
+
+body.shot-mode #race-hud,
+body.shot-mode #delivery-banner {
+  top: 20px;
+}
+
+/* Horse-race cover (?shot=9): keep race split timer, clock & stamina; remove unrelated quest/firefly cards */
+body.shot-9 #quest-card,
+body.shot-9 #firefly-pill {
+  display: none !important;
+}
+
+/* Shrine puzzle close-up (?shot=8): keep shrine banner & night counters; remove unrelated destination card */
+body.shot-8 #quest-card {
+  display: none !important;
+}
+
 /* ---- HUD Layer ---- */
 #hud {
   position: fixed;
@@ -65,7 +89,7 @@ body.map-open #quest-card {
   left: 34px;
 }
 
-/* Top-Left: Game Title & Quest Card (stays visible cleanly above World Map in shot 4) */
+/* Top-Left: Game Title & Quest Card (stays visible cleanly above World Map) */
 #quest-card {
   position: fixed;
   top: 18px;

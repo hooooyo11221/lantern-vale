@@ -421,15 +421,25 @@ export function createQuestSystem({ scene, hud, audio, onFestivalComplete, onFir
     beacon.beaconGroup.position.set(dx, dy, dz);
   }
   activateQuest(0);
-  function setPresetState(questIndex, firefliesCount = 8) {
+  function setPresetState(questIndex, firefliesCount = 8, opts = {}) {
     state.completedCount = questIndex;
     activateQuest(questIndex);
+    const targetCount = Math.min(Math.max(firefliesCount | 0, 0), fireflies.length);
+    const startIdx = Math.min(10, fireflies.length - targetCount);
     state.firefliesCollected = 0;
     for (let i = 0; i < fireflies.length; i++) {
-      const collect = i >= 10 && i < 10 + firefliesCount;
+      const collect = i >= startIdx && i < startIdx + targetCount;
       fireflies[i].collected = collect;
       fireflies[i].group.visible = !collect;
       if (collect) state.firefliesCollected++;
+    }
+    const vpCount = Math.min(Math.max((opts.viewpointsCount ?? 0) | 0, 0), VIEWPOINTS.length);
+    state.discoveredViewpoints = new Set(VIEWPOINTS.slice(0, vpCount).map((vp) => vp.id));
+    state.elapsedTime = Number.isFinite(opts.elapsedTime) && opts.elapsedTime > 0 ? opts.elapsedTime : 0;
+    state.fireflyRewardGranted = false;
+    if (opts.grantReward || state.firefliesCollected >= state.totalFireflies) {
+      state.fireflyRewardGranted = true;
+      onFireflyReward?.();
     }
   }
   function getSaveData() {

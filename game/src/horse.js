@@ -363,7 +363,7 @@ export function createHorseModel(scene) {
     }
   }
 
-  // Deterministic dust bursts for composed gallop screenshots (Shot 2)
+  // Deterministic hoof dust trail for composed gallop capture presets
   function seedGallopDustTrail() {
     const forward = new THREE.Vector3(0, 0, 1).applyQuaternion(root.quaternion);
     const back = forward.clone().negate();
@@ -399,7 +399,7 @@ export function createHorseModel(scene) {
 
     if (speed > 0.6) {
       if (freezeDust && lockedGallopPhase !== null) {
-        // Hold composed extended mid-air gallop stride reliably across any screenshot frame cadence
+        // Hold extended mid-air gallop stride cleanly across deterministic capture frames
         gallopPhase = lockedGallopPhase;
       } else {
         gallopPhase += dt * (6.0 + speedNorm * 8.5);

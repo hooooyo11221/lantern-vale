@@ -228,7 +228,7 @@ export function createCourierModel() {
   const { root, bodyRoot, torso, headGroup, leftArm, rightArm, leftLeg, rightLeg } = rig;
   const { matBoot } = rig.materials;
   const matHat = createFlatMaterial(0x6b472f);
-  const matScarf = createFlatMaterial(0xd94e36); // Warm vermilion scarf that pops in screenshots!
+  const matScarf = createFlatMaterial(0xd94e36); // Warm vermilion scarf for silhouette contrast
   const matPack = createFlatMaterial(0x7a4f31);
   const matPackFlap = createFlatMaterial(0x5e3b24);
   const matBedroll = createFlatMaterial(0xebd29e);
